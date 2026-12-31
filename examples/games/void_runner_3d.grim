@@ -1,0 +1,605 @@
+// VOID RUNNER 3D — Synthwave 3D starfighter trench runner built in Grimoire.
+// Showcases: Camera3D, beginMode3D/endMode3D, drawCube, drawCubeWires, drawSphere,
+// drawPlane, drawGrid, VoidEntities query-bundle struct, typed Key.*, break/continue,
+// ?? null-coalescing, and deferred entity destruction.
+
+import { Vector2, Vector3, lerp } from "std:math"
+
+enum RunPhase {
+  TITLE,
+  PLAYING,
+  PAUSED,
+  GAMEOVER
+}
+
+enum ObstacleKind {
+  BARRIER,
+  CRYSTAL,
+  CORE
+}
+
+resource RunState {
+  mut phase: RunPhase = RunPhase.TITLE
+  mut score: int = 0
+  mut bestScore: int? = null
+  mut distance: float = 0.0
+  mut speed: float = 38.0
+  mut time: float = 0.0
+  mut spawnTimer: float = 0.55
+  mut boostEnergy: float = 100.0
+  mut boosting: boolean = false
+  mut shake: float = 0.0
+  mut hitFlash: float = 0.0
+  mut initialized: boolean = false
+  mut streak: int = 0
+}
+
+entity Ship {
+  mut x: float = 0.0
+  mut y: float = 1.6
+  mut vx: float = 0.0
+  mut vy: float = 0.0
+  mut hp: int = 3
+  mut maxHp: int = 3
+  mut fireCooldown: float = 0.0
+  mut invuln: float = 0.0
+}
+
+entity Obstacle {
+  mut kind: ObstacleKind = ObstacleKind.BARRIER
+  mut x: float = 0.0
+  mut y: float = 1.5
+  mut z: float = -120.0
+  mut w: float = 2.6
+  mut h: float = 3.0
+  mut d: float = 2.6
+  mut dead: boolean = false
+}
+
+entity Laser {
+  mut x: float = 0.0
+  mut y: float = 1.6
+  mut z: float = -2.0
+  mut speed: float = 125.0
+  mut ttl: float = 1.4
+  mut dead: boolean = false
+}
+
+entity Burst {
+  mut x: float = 0.0
+  mut y: float = 0.0
+  mut z: float = 0.0
+  mut vx: float = 0.0
+  mut vy: float = 0.0
+  mut vz: float = 0.0
+  mut size: float = 0.35
+  mut ttl: float = 0.5
+  mut tint: int = 0
+  mut dead: boolean = false
+}
+
+struct VoidEntities {
+  ships: Ship[],
+  obstacles: Obstacle[],
+  lasers: Laser[],
+  bursts: Burst[]
+}
+
+fn clampf(value: float, low: float, high: float): float {
+  if value < low {
+    return low
+  }
+  if value > high {
+    return high
+  }
+  return value
+}
+
+fn absf(value: float): float {
+  if value < 0.0 {
+    return 0.0 - value
+  }
+  return value
+}
+
+fn spawnBurst3D(x: float, y: float, z: float, count: int, tint: int) {
+  mut i: int = 0
+  while i < count {
+    let b: Burst = SPAWN Burst()
+    b.x = x
+    b.y = y
+    b.z = z
+    b.vx = (ROLL(-140, 140) as float) / 10.0
+    b.vy = (ROLL(-80, 160) as float) / 10.0
+    b.vz = (ROLL(-100, 120) as float) / 10.0
+    b.size = 0.25 + ((ROLL(0, 35) as float) / 100.0)
+    b.ttl = 0.35 + ((ROLL(0, 30) as float) / 100.0)
+    b.tint = tint
+    i += 1
+  }
+}
+
+fn spawnObstacle(kind: ObstacleKind, zPos: float) {
+  let o: Obstacle = SPAWN Obstacle()
+  let lane: int = ROLL(-2, 2)
+  o.kind = kind
+  o.x = (lane as float) * 3.4
+  o.z = zPos
+
+  if kind == ObstacleKind.BARRIER {
+    o.y = 2.0
+    o.w = 2.7
+    o.h = 4.0
+    o.d = 2.4
+  } else if kind == ObstacleKind.CRYSTAL {
+    o.y = (ROLL(12, 34) as float) / 10.0
+    o.w = 2.0
+    o.h = 2.0
+    o.d = 2.0
+  } else {
+    o.y = (ROLL(14, 32) as float) / 10.0
+    o.w = 1.4
+    o.h = 1.4
+    o.d = 1.4
+  }
+}
+
+fn updateBest() {
+  let prev: int = RunState.bestScore ?? 0
+  if RunState.score > prev {
+    RunState.bestScore = RunState.score
+  }
+}
+
+fn resetRun(ecs: VoidEntities) {
+  for s in ecs.ships {
+    DESTROY s
+  }
+  for o in ecs.obstacles {
+    DESTROY o
+  }
+  for l in ecs.lasers {
+    DESTROY l
+  }
+  for b in ecs.bursts {
+    DESTROY b
+  }
+
+  RunState.phase = RunPhase.PLAYING
+  RunState.score = 0
+  RunState.distance = 0.0
+  RunState.speed = 40.0
+  RunState.spawnTimer = 0.35
+  RunState.boostEnergy = 100.0
+  RunState.boosting = false
+  RunState.shake = 0.0
+  RunState.hitFlash = 0.0
+  RunState.streak = 0
+
+  let ship: Ship = SPAWN Ship()
+  ship.x = 0.0
+  ship.y = 1.6
+  spawnObstacle(ObstacleKind.CORE, -45.0)
+  spawnObstacle(ObstacleKind.CRYSTAL, -70.0)
+  spawnObstacle(ObstacleKind.BARRIER, -95.0)
+}
+
+system VoidDirectorSystem {
+  tick(ecs: VoidEntities) {
+    let dt: float = clampf(getDeltaTime(), 0.0, 0.05)
+    RunState.time += dt
+    RunState.shake = lerp(RunState.shake, 0.0, clampf(dt * 10.0, 0.0, 1.0))
+    RunState.hitFlash = lerp(RunState.hitFlash, 0.0, clampf(dt * 8.0, 0.0, 1.0))
+
+    if RunState.initialized == false {
+      RunState.initialized = true
+      RunState.phase = RunPhase.TITLE
+    }
+
+    if RunState.phase == RunPhase.TITLE {
+      if keyPressed(Key.ENTER) || keyPressed(Key.SPACE) || mouseClicked(0) {
+        resetRun(ecs)
+      }
+      return
+    }
+
+    if RunState.phase == RunPhase.GAMEOVER {
+      if keyPressed(Key.ENTER) || keyPressed(Key.SPACE) || keyPressed(Key.R) {
+        resetRun(ecs)
+      }
+      return
+    }
+
+    if keyPressed(Key.P) || keyPressed(Key.ESCAPE) {
+      if RunState.phase == RunPhase.PLAYING {
+        RunState.phase = RunPhase.PAUSED
+      } else {
+        RunState.phase = RunPhase.PLAYING
+      }
+      return
+    }
+
+    if RunState.phase != RunPhase.PLAYING {
+      return
+    }
+
+    if keyPressed(Key.R) {
+      resetRun(ecs)
+      return
+    }
+
+    // Hyperspace boost
+    if keyDown(Key.LEFT_SHIFT) && RunState.boostEnergy > 4.0 {
+      RunState.boosting = true
+      RunState.boostEnergy = clampf(RunState.boostEnergy - dt * 36.0, 0.0, 100.0)
+    } else {
+      RunState.boosting = false
+      RunState.boostEnergy = clampf(RunState.boostEnergy + dt * 15.0, 0.0, 100.0)
+    }
+
+    let baseSpeed: float = clampf(40.0 + RunState.distance * 0.015, 40.0, 92.0)
+    if RunState.boosting {
+      RunState.speed = lerp(RunState.speed, baseSpeed * 1.65, clampf(dt * 8.0, 0.0, 1.0))
+    } else {
+      RunState.speed = lerp(RunState.speed, baseSpeed, clampf(dt * 6.0, 0.0, 1.0))
+    }
+
+    RunState.distance += RunState.speed * dt
+    RunState.score += ((RunState.speed * dt * 0.5) as int)
+    updateBest()
+
+    RunState.spawnTimer -= dt
+    if RunState.spawnTimer <= 0.0 && ecs.obstacles.length() < 28 {
+      let pick: int = ROLL(1, 100)
+      if pick <= 52 {
+        spawnObstacle(ObstacleKind.BARRIER, -125.0)
+      } else if pick <= 82 {
+        spawnObstacle(ObstacleKind.CRYSTAL, -125.0)
+      } else {
+        spawnObstacle(ObstacleKind.CORE, -125.0)
+      }
+      if pick <= 30 {
+        spawnObstacle(ObstacleKind.BARRIER, -125.0)
+      }
+      let nextDelay: float = clampf(0.72 - RunState.distance * 0.00018, 0.24, 0.72)
+      if RunState.boosting {
+        RunState.spawnTimer = nextDelay * 0.65
+      } else {
+        RunState.spawnTimer = nextDelay
+      }
+    }
+  }
+}
+
+system VoidPilotAndCombatSystem {
+  tick(ecs: VoidEntities) {
+    if RunState.phase != RunPhase.PLAYING {
+      return
+    }
+
+    let dt: float = clampf(getDeltaTime(), 0.0, 0.05)
+
+    for s in ecs.ships {
+      mut moveX: float = 0.0
+      mut moveY: float = 0.0
+      if keyDown(Key.A) || keyDown(Key.LEFT) {
+        moveX -= 1.0
+      }
+      if keyDown(Key.D) || keyDown(Key.RIGHT) {
+        moveX += 1.0
+      }
+      if keyDown(Key.W) || keyDown(Key.UP) {
+        moveY += 1.0
+      }
+      if keyDown(Key.S) || keyDown(Key.DOWN) {
+        moveY -= 1.0
+      }
+
+      s.vx = lerp(s.vx, moveX * 14.5, clampf(dt * 12.0, 0.0, 1.0))
+      s.vy = lerp(s.vy, moveY * 9.5, clampf(dt * 12.0, 0.0, 1.0))
+      s.x = clampf(s.x + s.vx * dt, -8.2, 8.2)
+      s.y = clampf(s.y + s.vy * dt, 1.0, 4.8)
+
+      if s.invuln > 0.0 {
+        s.invuln -= dt
+      }
+      if s.fireCooldown > 0.0 {
+        s.fireCooldown -= dt
+      }
+
+      if (keyDown(Key.SPACE) || mouseDown(0)) && s.fireCooldown <= 0.0 {
+        let leftBolt: Laser = SPAWN Laser()
+        leftBolt.x = s.x - 0.85
+        leftBolt.y = s.y
+        leftBolt.z = -1.6
+        let rightBolt: Laser = SPAWN Laser()
+        rightBolt.x = s.x + 0.85
+        rightBolt.y = s.y
+        rightBolt.z = -1.6
+        s.fireCooldown = 0.14
+      }
+    }
+
+    // Lasers vs obstacles
+    for l in ecs.lasers {
+      if l.dead {
+        continue
+      }
+      l.z -= l.speed * dt
+      l.ttl -= dt
+      if l.ttl <= 0.0 || l.z < -135.0 {
+        l.dead = true
+        continue
+      }
+
+      for o in ecs.obstacles {
+        if o.dead || o.kind == ObstacleKind.CORE {
+          continue
+        }
+        let hitX: boolean = absf(l.x - o.x) < (o.w * 0.55 + 0.45)
+        let hitY: boolean = absf(l.y - o.y) < (o.h * 0.55 + 0.45)
+        let hitZ: boolean = absf(l.z - o.z) < (o.d * 0.55 + 1.5)
+        if hitX && hitY && hitZ {
+          l.dead = true
+          if o.kind == ObstacleKind.CRYSTAL {
+            o.dead = true
+            RunState.streak += 1
+            RunState.score += 120 + RunState.streak * 15
+            RunState.boostEnergy = clampf(RunState.boostEnergy + 14.0, 0.0, 100.0)
+            RunState.shake = clampf(RunState.shake + 0.4, 0.0, 1.2)
+            updateBest()
+            spawnBurst3D(o.x, o.y, o.z, 12, 1)
+          } else {
+            spawnBurst3D(l.x, l.y, o.z + o.d * 0.5, 4, 0)
+          }
+          break
+        }
+      }
+    }
+
+    // Obstacles vs ship
+    for o in ecs.obstacles {
+      if o.dead {
+        continue
+      }
+      o.z += RunState.speed * dt
+      if o.z > 12.0 {
+        o.dead = true
+        continue
+      }
+
+      for s in ecs.ships {
+        let hitX: boolean = absf(s.x - o.x) < (o.w * 0.5 + 0.85)
+        let hitY: boolean = absf(s.y - o.y) < (o.h * 0.5 + 0.55)
+        let hitZ: boolean = absf(o.z) < (o.d * 0.5 + 0.9)
+        if hitX && hitY && hitZ {
+          if o.kind == ObstacleKind.CORE {
+            o.dead = true
+            RunState.streak += 1
+            RunState.score += 200
+            RunState.boostEnergy = clampf(RunState.boostEnergy + 30.0, 0.0, 100.0)
+            updateBest()
+            spawnBurst3D(o.x, o.y, o.z, 10, 2)
+          } else if s.invuln <= 0.0 {
+            o.dead = true
+            s.hp -= 1
+            s.invuln = 1.2
+            RunState.streak = 0
+            RunState.hitFlash = 1.0
+            RunState.shake = 1.2
+            spawnBurst3D(s.x, s.y, 0.0, 18, 0)
+            if s.hp <= 0 {
+              updateBest()
+              RunState.phase = RunPhase.GAMEOVER
+            }
+          }
+          break
+        }
+      }
+    }
+
+    // 3D particles
+    for b in ecs.bursts {
+      b.x += b.vx * dt
+      b.y += b.vy * dt
+      b.z += (b.vz + RunState.speed * 0.4) * dt
+      b.ttl -= dt
+      if b.ttl <= 0.0 {
+        b.dead = true
+      }
+    }
+
+    // Deferred destruction phase
+    for l in ecs.lasers {
+      if l.dead {
+        DESTROY l
+      }
+    }
+    for o in ecs.obstacles {
+      if o.dead {
+        DESTROY o
+      }
+    }
+    for b in ecs.bursts {
+      if b.dead {
+        DESTROY b
+      }
+    }
+  }
+}
+
+system VoidRenderSystem {
+  tick(ecs: VoidEntities) {
+    let w: float = screenWidth() as float
+    let h: float = screenHeight() as float
+    let midX: float = w * 0.5
+    let midY: float = h * 0.5
+
+    mut camX: float = 0.0
+    mut camY: float = 4.2
+    mut shipX: float = 0.0
+    for s in ecs.ships {
+      shipX = s.x
+      camX = s.x * 0.55
+      camY = 3.2 + s.y * 0.45
+      break
+    }
+
+    if RunState.phase == RunPhase.TITLE {
+      camX = sin(RunState.time * 0.5) * 4.0
+      camY = 4.8 + cos(RunState.time * 0.4) * 0.6
+    }
+
+    let shakeX: float = sin(RunState.time * 55.0) * RunState.shake * 0.55
+    let shakeY: float = cos(RunState.time * 43.0) * RunState.shake * 0.45
+    mut fov: float = 62.0
+    if RunState.boosting {
+      fov = 76.0
+    }
+
+    let camera = Camera3D(
+      Vector3(camX + shakeX, camY + shakeY, 10.5),
+      Vector3(shipX * 0.35, 1.8, -28.0),
+      Vector3(0.0, 1.0, 0.0),
+      fov,
+      0
+    )
+
+    // Backdrop sky
+    if RunState.boosting {
+      DRAW_RECT(0.0, 0.0, w, h, ColorHex("#07182B"))
+    } else {
+      DRAW_RECT(0.0, 0.0, w, h, ColorHex("#09061A"))
+    }
+
+    beginMode3D(camera)
+
+    // Neon highway floor & horizon sun
+    drawPlane(Vector3(0.0, 0.0, -60.0), Vector2(24.0, 160.0), ColorHex("#100B2E"))
+    drawGrid(40, 3.4)
+    drawSphere(0.0, 12.0, -132.0, 16.0, ColorHex("#FF5E8E"))
+    drawSphere(0.0, 12.0, -133.0, 19.5, Color(255, 180, 67, 110))
+
+    // Trench side rails
+    let railScroll: float = ((RunState.time * RunState.speed) as int % 12) as float
+    mut rz: float = -120.0 + railScroll
+    while rz < 12.0 {
+      drawCube(-11.0, 1.6, rz, 0.7, 3.2, 1.8, ColorHex("#1D3668"))
+      drawCubeWires(-11.0, 1.6, rz, 0.75, 3.25, 1.85, ColorHex("#44F0FF"))
+      drawCube(11.0, 1.6, rz, 0.7, 3.2, 1.8, ColorHex("#1D3668"))
+      drawCubeWires(11.0, 1.6, rz, 0.75, 3.25, 1.85, ColorHex("#FF5E8E"))
+      rz += 12.0
+    }
+
+    // Obstacles
+    for o in ecs.obstacles {
+      if o.kind == ObstacleKind.BARRIER {
+        drawCube(o.x, o.y, o.z, o.w, o.h, o.d, ColorHex("#5A1438"))
+        drawCubeWires(o.x, o.y, o.z, o.w + 0.08, o.h + 0.08, o.d + 0.08, ColorHex("#FF4F7B"))
+      } else if o.kind == ObstacleKind.CRYSTAL {
+        drawCube(o.x, o.y, o.z, o.w, o.h, o.d, ColorHex("#6E440A"))
+        drawCubeWires(o.x, o.y, o.z, o.w + 0.12, o.h + 0.12, o.d + 0.12, ColorHex("#FFB443"))
+      } else {
+        drawSphere(o.x, o.y + sin(RunState.time * 6.0 + o.z) * 0.25, o.z, 0.78, ColorHex("#FFE26E"))
+      }
+    }
+
+    // Lasers
+    for l in ecs.lasers {
+      drawCube(l.x, l.y, l.z, 0.2, 0.2, 3.2, ColorHex("#74F2FF"))
+    }
+
+    // 3D burst particles
+    for b in ecs.bursts {
+      if b.tint == 0 {
+        drawCube(b.x, b.y, b.z, b.size, b.size, b.size, ColorHex("#FF5E8E"))
+      } else if b.tint == 1 {
+        drawCube(b.x, b.y, b.z, b.size, b.size, b.size, ColorHex("#FFB443"))
+      } else {
+        drawSphere(b.x, b.y, b.z, b.size, ColorHex("#FFE26E"))
+      }
+    }
+
+    // Player 3D starfighter
+    for s in ecs.ships {
+      let blink: boolean = s.invuln > 0.0 && ((RunState.time * 18.0) as int % 2) == 0
+      if blink {
+        drawCube(s.x, s.y, 0.0, 1.3, 0.55, 2.6, ColorHex("#FFFFFF"))
+      } else {
+        // Fuselage, wings, cockpit, thrusters
+        drawCube(s.x, s.y, 0.0, 1.1, 0.45, 2.8, ColorHex("#142C4A"))
+        drawCubeWires(s.x, s.y, 0.0, 1.14, 0.48, 2.84, ColorHex("#44F0FF"))
+        drawCube(s.x, s.y - 0.05, 0.35, 3.0, 0.16, 1.1, ColorHex("#1C4872"))
+        drawCubeWires(s.x, s.y - 0.05, 0.35, 3.04, 0.19, 1.14, ColorHex("#74F2FF"))
+        drawSphere(s.x, s.y + 0.28, -0.35, 0.34, ColorHex("#9EF8FF"))
+        drawSphere(s.x - 0.55, s.y, 1.45, 0.22, ColorHex("#FF5E8E"))
+        drawSphere(s.x + 0.55, s.y, 1.45, 0.22, ColorHex("#FF5E8E"))
+      }
+    }
+
+    endMode3D()
+
+    // Hit flash vignette
+    if RunState.hitFlash > 0.04 {
+      let flashAlpha: int = (RunState.hitFlash * 95.0) as int
+      DRAW_RECT(0.0, 0.0, w, h, Color(255, 45, 90, flashAlpha))
+    }
+
+    let displayBest: int = RunState.bestScore ?? 0
+
+    if RunState.phase == RunPhase.TITLE {
+      drawText("VOID RUNNER 3D", (midX - 255.0) as int, (midY - 120.0) as int, 58, ColorHex("#6CF2FF"))
+      drawText("SYNTHWAVE 3D TRENCH RUNNER", (midX - 180.0) as int, (midY - 52.0) as int, 22, ColorHex("#FF8EC4"))
+      DRAW_RECT(midX - 170.0, midY + 10.0, 340.0, 50.0, Color(20, 62, 92, 230))
+      drawText("PRESS SPACE / CLICK", (midX - 128.0) as int, (midY + 24.0) as int, 22, ColorHex("#FFFFFF"))
+      drawText("WASD/Arrows Steer  |  SPACE/Click Fire  |  SHIFT Boost", (midX - 262.0) as int, (midY + 90.0) as int, 18, ColorHex("#A5C7E8"))
+      return
+    }
+
+    drawText("SCORE " + toString(RunState.score), 24, 18, 26, ColorHex("#FFFFFF"))
+    drawText("BEST " + toString(displayBest), 24, 48, 16, ColorHex("#8BB4D9"))
+    drawText(toString(RunState.distance as int) + "m", (midX - 32.0) as int, 18, 26, ColorHex("#FFE26E"))
+
+    // Boost bar
+    DRAW_RECT(w - 236.0, 24.0, 212.0, 18.0, Color(14, 22, 42, 230))
+    let boostFill: float = clampf(RunState.boostEnergy / 100.0, 0.0, 1.0)
+    if RunState.boosting {
+      DRAW_RECT(w - 234.0, 26.0, 208.0 * boostFill, 14.0, ColorHex("#FFFFFF"))
+    } else {
+      DRAW_RECT(w - 234.0, 26.0, 208.0 * boostFill, 14.0, ColorHex("#44F0FF"))
+    }
+    drawText("BOOST [SHIFT]", (w - 236.0) as int, 48, 15, ColorHex("#74F2FF"))
+
+    // Hull pips
+    for s in ecs.ships {
+      mut hpIdx: int = 0
+      while hpIdx < s.maxHp {
+        let pipX: float = 24.0 + (hpIdx as float) * 30.0
+        if hpIdx < s.hp {
+          DRAW_RECT(pipX, h - 42.0, 22.0, 14.0, ColorHex("#FF5E8E"))
+        } else {
+          DRAW_RECT(pipX, h - 42.0, 22.0, 14.0, Color(42, 26, 48, 200))
+        }
+        hpIdx += 1
+      }
+      break
+    }
+
+    if RunState.phase == RunPhase.PAUSED {
+      DRAW_RECT(0.0, 0.0, w, h, Color(4, 8, 20, 155))
+      drawText("PAUSED", (midX - 96.0) as int, (midY - 30.0) as int, 50, ColorHex("#FFFFFF"))
+      drawText("PRESS P / ESC TO RESUME", (midX - 138.0) as int, (midY + 34.0) as int, 20, ColorHex("#8BB4D9"))
+    } else if RunState.phase == RunPhase.GAMEOVER {
+      DRAW_RECT(0.0, 0.0, w, h, Color(16, 4, 16, 175))
+      drawText("HULL BREACHED", (midX - 195.0) as int, (midY - 84.0) as int, 50, ColorHex("#FF5E8E"))
+      drawText("SCORE " + toString(RunState.score) + "   |   DIST " + toString(RunState.distance as int) + "m", (midX - 175.0) as int, (midY - 12.0) as int, 22, ColorHex("#FFFFFF"))
+      drawText("BEST " + toString(displayBest), (midX - 65.0) as int, (midY + 24.0) as int, 20, ColorHex("#FFE26E"))
+      drawText("PRESS R / SPACE TO RETRY", (midX - 148.0) as int, (midY + 76.0) as int, 20, ColorHex("#6CF2FF"))
+    }
+  }
+}
+
+window(1280, 720, "VOID RUNNER 3D")
+makeResizable()
+setTargetFPS(60)
+CLEAR("BLACK")

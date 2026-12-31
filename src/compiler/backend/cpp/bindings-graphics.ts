@@ -418,4 +418,36 @@ export function registerGraphicsBindings(bindings: Map<string, NativeBindingHand
       { preferredPhase: "frame" },
     ),
   );
+  registerBinding(
+    bindings,
+    ["drawCubeWires"],
+    createNativeBinding(
+      [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, UNKNOWN_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `DrawCubeWires(${emitVector3Argument(args[0] ?? "0.0", args[1] ?? "0.0", args[2] ?? "0.0")}, (float)${args[3] ?? "0.0"}, (float)${args[4] ?? "0.0"}, (float)${args[5] ?? "0.0"}, ${emitRaylibColorArgument(args[6] ?? "\"WHITE\"")})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["drawGrid"],
+    createNativeBinding(
+      [INT_TYPE, FLOAT_TYPE],
+      VOID_TYPE,
+      (args) => `DrawGrid((int)${args[0] ?? "10"}, (float)${args[1] ?? "1.0"})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["drawPlane"],
+    createNativeBinding(
+      [VECTOR3_TYPE, VECTOR2_TYPE, UNKNOWN_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `DrawPlane(${args[0] ?? "Vector3{}"}, ${args[1] ?? "Vector2{}"}, ${emitRaylibColorArgument(args[2] ?? "\"WHITE\"")})`,
+      { preferredPhase: "frame" },
+    ),
+  );
 }

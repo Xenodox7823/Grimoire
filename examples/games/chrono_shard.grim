@@ -69,6 +69,7 @@ entity Foe {
   mut phaseOffset: float = 0.0
   mut fireCooldown: float = 1.8
   mut hitTimer: float = 0.0
+  mut dead: boolean = false
 }
 
 entity Bolt {
@@ -80,6 +81,7 @@ entity Bolt {
   mut ttl: float = 1.4
   mut damage: int = 1
   mut boosted: boolean = false
+  mut dead: boolean = false
 }
 
 entity EnemyOrb {
@@ -89,6 +91,7 @@ entity EnemyOrb {
   mut vy: float = 0.0
   mut radius: float = 7.0
   mut ttl: float = 3.5
+  mut dead: boolean = false
 }
 
 entity Shard {
@@ -100,6 +103,7 @@ entity Shard {
   mut value: int = 10
   mut ttl: float = 8.0
   mut pulse: float = 0.0
+  mut dead: boolean = false
 }
 
 entity Spark {
@@ -589,25 +593,29 @@ system MotionAndCombatSystem {
 
     // Bolts move at full speed even during Chronoshift.
     for b in ecs.bolts {
+      if b.dead {
+        continue
+      }
       b.x += b.vx * rawDt
       b.y += b.vy * rawDt
       b.ttl -= rawDt
       if b.ttl <= 0.0 || b.x < -30.0 || b.x > w + 30.0 || b.y < -30.0 || b.y > h + 30.0 {
-        DESTROY b
+        b.dead = true
         continue
       }
 
       for f in ecs.foes {
-        if f.hp <= 0 {
+        if f.dead || f.hp <= 0 {
           continue
         }
         if CircleOverlap(Vector2(b.x, b.y), b.radius, Vector2(f.x, f.y), f.radius) {
           f.hp -= b.damage
           f.hitTimer = 0.09
           emitSparks(b.x, b.y, 4, 0, 0.65)
-          DESTROY b
+          b.dead = true
 
           if f.hp <= 0 {
+            f.dead = true
             if f.kind == FoeKind.WARDEN {
               awardKill(f.x, f.y, 150, true)
             } else if f.kind == FoeKind.ORBITER {
@@ -615,7 +623,6 @@ system MotionAndCombatSystem {
             } else {
               awardKill(f.x, f.y, 20, false)
             }
-            DESTROY f
           }
           break
         }
@@ -624,11 +631,14 @@ system MotionAndCombatSystem {
 
     // Enemy orbs
     for o in ecs.enemyOrbs {
+      if o.dead {
+        continue
+      }
       o.x += o.vx * worldDt
       o.y += o.vy * worldDt
       o.ttl -= worldDt
       if o.ttl <= 0.0 || o.x < -40.0 || o.x > w + 40.0 || o.y < -40.0 || o.y > h + 40.0 {
-        DESTROY o
+        o.dead = true
         continue
       }
 
@@ -643,7 +653,7 @@ system MotionAndCombatSystem {
           GameState.shake = 12.0
           GameState.combo = 0
           emitSparks(p.x, p.y, 14, 1, 1.3)
-          DESTROY o
+          o.dead = true
           if p.hp <= 0 {
             updateBestScores()
             GameState.phase = Phase.GAMEOVER
@@ -655,7 +665,7 @@ system MotionAndCombatSystem {
 
     // Enemies
     for f in ecs.foes {
-      if f.hp <= 0 {
+      if f.dead || f.hp <= 0 {
         continue
       }
       if f.hitTimer > 0.0 {
@@ -720,10 +730,13 @@ system MotionAndCombatSystem {
 
     // Energy shards with magnetic pull
     for sh in ecs.shards {
+      if sh.dead {
+        continue
+      }
       sh.pulse += rawDt * 6.0
       sh.ttl -= rawDt
       if sh.ttl <= 0.0 {
-        DESTROY sh
+        sh.dead = true
         continue
       }
       let dx: float = px - sh.x
@@ -745,7 +758,7 @@ system MotionAndCombatSystem {
           GameState.score += sh.value
           GameState.chronoEnergy = clampf(GameState.chronoEnergy + 5.0, 0.0, 100.0)
           updateBestScores()
-          DESTROY sh
+          sh.dead = true
           break
         }
       }
@@ -775,6 +788,28 @@ system MotionAndCombatSystem {
       g.ttl -= rawDt
       if g.ttl <= 0.0 {
         DESTROY g
+      }
+    }
+
+    // Deferred destruction phase — prevents stale entity-handle reads within the same tick.
+    for b in ecs.bolts {
+      if b.dead {
+        DESTROY b
+      }
+    }
+    for f in ecs.foes {
+      if f.dead {
+        DESTROY f
+      }
+    }
+    for o in ecs.enemyOrbs {
+      if o.dead {
+        DESTROY o
+      }
+    }
+    for sh in ecs.shards {
+      if sh.dead {
+        DESTROY sh
       }
     }
   }
