@@ -97,6 +97,37 @@ export function registerAudioIoBindings(bindings: Map<string, NativeBindingHandl
   );
   registerBinding(
     bindings,
+    ["voxelBiomeAt"],
+    createNativeBinding(
+      [INT_TYPE, INT_TYPE],
+      INT_TYPE,
+      (args) => `grimoire::voxel_biome_at((int)${args[0] ?? "0"}, (int)${args[1] ?? "0"})`,
+      { requiredIncludes: ['"grimoire_voxel.hpp"'] },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["voxelSetDayLight"],
+    createNativeBinding(
+      [FLOAT_TYPE],
+      VOID_TYPE,
+      (args) => `grimoire::voxel_set_day_light((float)${args[0] ?? "1.0"})`,
+      { requiredIncludes: ['"grimoire_voxel.hpp"'] },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["voxelStepWater"],
+    createNativeBinding(
+      [INT_TYPE, INT_TYPE, INT_TYPE],
+      INT_TYPE,
+      (args) =>
+        `grimoire::voxel_step_water((int)${args[0] ?? "0"}, (int)${args[1] ?? "0"}, (int)${args[2] ?? "10"})`,
+      { requiredIncludes: ['"grimoire_voxel.hpp"'] },
+    ),
+  );
+  registerBinding(
+    bindings,
     ["voxelSave"],
     createNativeBinding(
       [STRING_TYPE],
@@ -189,6 +220,13 @@ export function registerAudioIoBindings(bindings: Map<string, NativeBindingHandl
       { requiredIncludes: ['"grimoire_voxel.hpp"'], preferredPhase: "frame" },
     ),
   );
+  // Sandboxed GRIMVM01 host intrinsics (lowered directly by BytecodeEmitter for --target vm)
+  registerBinding(bindings, ["drawRectVm"], createNativeBinding([], VOID_TYPE, () => "((void)0)"));
+  registerBinding(bindings, ["drawCircleVm"], createNativeBinding([], VOID_TYPE, () => "((void)0)"));
+  registerBinding(bindings, ["keyDownVm"], createNativeBinding([INT_TYPE], INT_TYPE, () => "0"));
+  registerBinding(bindings, ["spawnVm"], createNativeBinding([INT_TYPE], INT_TYPE, () => "0"));
+  registerBinding(bindings, ["voxelSetVm"], createNativeBinding([INT_TYPE], VOID_TYPE, () => "((void)0)"));
+  registerBinding(bindings, ["voxelGetVm"], createNativeBinding([], INT_TYPE, () => "0"));
   registerBinding(
     bindings,
     ["loadSound"],

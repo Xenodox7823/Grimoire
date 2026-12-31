@@ -1,11 +1,15 @@
 import {
+  ArrayLiteralExpr,
   AssignmentExpr,
   BinaryExpr,
   CallExpr,
   CastExpr,
   GetExpr,
   GroupingExpr,
+  IndexExpr,
   LiteralExpr,
+  MemberCallExpr,
+  SpawnExpr,
   UnaryExpr,
   VariableExpr,
   type Expr,
@@ -22,6 +26,7 @@ import {
   ExpressionStmt,
   ForStmt,
   IfStmt,
+  ImportStmt,
   MatchStmt,
   ResourceDeclStmt,
   ReturnStmt,
@@ -73,7 +78,9 @@ export class BloodGenerator {
     ];
 
     for (const stmt of analyzed.program.statements) {
-      if (stmt instanceof EnumDeclStmt) {
+      if (stmt instanceof ImportStmt) {
+        lines.push(`// import from ${stmt.path.lexeme}`);
+      } else if (stmt instanceof EnumDeclStmt) {
         lines.push(...this.emitEnum(stmt), "");
       } else if (stmt instanceof StructDeclStmt) {
         lines.push(...this.emitStruct(stmt), "");
@@ -280,6 +287,21 @@ export class BloodGenerator {
         return `Key.${expr.name.lexeme}`;
       }
       return `${this.emitExpr(expr.object)}.${expr.name.lexeme}`;
+    }
+    if (expr instanceof ArrayLiteralExpr) {
+      return `[${expr.elements.map((e) => this.emitExpr(e)).join(", ")}]`;
+    }
+    if (expr instanceof IndexExpr) {
+      return `${this.emitExpr(expr.callee)}[${this.emitExpr(expr.index)}]`;
+    }
+    if (expr instanceof MemberCallExpr) {
+      const obj = this.emitExpr(expr.object);
+      const args = expr.args.map((a) => this.emitExpr(a)).join(", ");
+      const method = expr.name.lexeme === "length" ? "len" : expr.name.lexeme;
+      return `${obj}.${method}(${args})`;
+    }
+    if (expr instanceof SpawnExpr) {
+      return `spawn_entity(mut host, 0)`;
     }
     if (expr instanceof CallExpr) {
       const args = expr.args.map((a) => this.emitExpr(a)).join(", ");

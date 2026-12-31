@@ -1,23 +1,49 @@
-// VOXEL CRAFT — Playable Minecraft-style voxel sandbox built in Grimoire.
-// Powered by src/runtime/grimoire_voxel.hpp (16x32x16 chunked face-culled meshes,
-// directional sunlight shading, baked ambient occlusion, translucent water pass,
-// procedural hills/trees, and 3D voxel raycasting) + grimoire_audio.hpp synth SFX.
+// VOXEL CRAFT — Playable Minecraft-inspired voxel sandbox built in Grimoire.
+// Powered by src/runtime/grimoire_voxel.hpp (16x32x16 chunked face-culled GPU VBO meshes,
+// 16-tile procedural pixel-art atlas, 5 biomes matching blood_engine/voxel_core.blood,
+// caves & Coal/Iron/Diamond ores, flowing water step, local Glowstone lighting,
+// day/night tinting, and GRIMVOX1 save/load) + grimoire_audio.hpp synth SFX.
 
 import { Vector3 } from "std:math"
 
+enum GameScreen {
+  TITLE,
+  PLAYING,
+  PAUSED,
+  INVENTORY
+}
+
+enum GameMode {
+  SURVIVAL,
+  CREATIVE
+}
+
 resource CraftState {
   mut initialized: boolean = false
+  mut screen: GameScreen = GameScreen.TITLE
+  mut mode: GameMode = GameMode.SURVIVAL
   mut cursorLocked: boolean = false
+  mut showDebug: boolean = false
   mut px: float = 0.5
   mut py: float = 20.0
   mut pz: float = 0.5
-  mut vx: float = 0.0
   mut vy: float = 0.0
-  mut vz: float = 0.0
   mut yaw: float = 0.0
   mut pitch: float = -0.18
   mut onGround: boolean = false
+  mut flying: boolean = false
+  mut fallPeakY: float = 20.0
+  mut wasFalling: boolean = false
+  mut health: float = 100.0
+  mut hunger: float = 100.0
+  mut hurtFlash: float = 0.0
+  mut dayTime: float = 0.28
+  mut orbitAngle: float = 0.0
+  mut waterTimer: float = 0.0
+  mut selectedSlot: int = 0
   mut selectedBlock: int = 1
+  mut hotbar: int[] = [1, 2, 3, 4, 6, 7, 8, 9, 14]
+  mut inv: int[] = [0, 12, 16, 12, 8, 0, 8, 8, 4, 4, 4, 0, 0, 0, 8, 4]
   mut hasTarget: boolean = false
   mut hitX: int = 0
   mut hitY: int = 0
@@ -26,6 +52,25 @@ resource CraftState {
   mut placeY: int = 0
   mut placeZ: int = 0
   mut seed: int = 42
+  mut toastText: string = ""
+  mut toastTimer: float = 0.0
+}
+
+entity Debris {
+  mut x: float = 0.0
+  mut y: float = 0.0
+  mut z: float = 0.0
+  mut vx: float = 0.0
+  mut vy: float = 0.0
+  mut vz: float = 0.0
+  mut size: float = 0.16
+  mut life: float = 0.5
+  mut blockId: int = 1
+  mut dead: boolean = false
+}
+
+struct VoxelEntities {
+  debris: Debris[]
 }
 
 fn clampf(value: float, low: float, high: float): float {
@@ -48,10 +93,17 @@ fn blockName(id: int): string {
   if id == 2 { return "DIRT" }
   if id == 3 { return "STONE" }
   if id == 4 { return "SAND" }
-  if id == 6 { return "WOOD" }
+  if id == 5 { return "WATER" }
+  if id == 6 { return "OAK LOG" }
   if id == 7 { return "LEAVES" }
   if id == 8 { return "GLOWSTONE" }
   if id == 9 { return "BRICK" }
+  if id == 10 { return "SNOW" }
+  if id == 11 { return "COAL ORE" }
+  if id == 12 { return "IRON ORE" }
+  if id == 13 { return "DIAMOND ORE" }
+  if id == 14 { return "OAK PLANKS" }
+  if id == 15 { return "CACTUS" }
   return "BLOCK"
 }
 
@@ -60,11 +112,27 @@ fn blockColor(id: int): Color {
   if id == 2 { return Color(134, 94, 62, 255) }
   if id == 3 { return Color(132, 138, 148, 255) }
   if id == 4 { return Color(226, 206, 148, 255) }
+  if id == 5 { return Color(56, 154, 238, 210) }
   if id == 6 { return Color(118, 86, 52, 255) }
   if id == 7 { return Color(62, 142, 64, 255) }
   if id == 8 { return Color(255, 224, 118, 255) }
   if id == 9 { return Color(168, 92, 84, 255) }
+  if id == 10 { return Color(238, 244, 252, 255) }
+  if id == 11 { return Color(72, 76, 84, 255) }
+  if id == 12 { return Color(186, 156, 132, 255) }
+  if id == 13 { return Color(92, 236, 248, 255) }
+  if id == 14 { return Color(186, 148, 92, 255) }
+  if id == 15 { return Color(68, 146, 56, 255) }
   return Color(255, 255, 255, 255)
+}
+
+fn biomeName(id: int): string {
+  if id == 0 { return "OCEAN" }
+  if id == 1 { return "DESERT" }
+  if id == 2 { return "PLAINS" }
+  if id == 3 { return "FOREST" }
+  if id == 4 { return "SNOWY PEAKS" }
+  return "PLAINS"
 }
 
 fn findSpawnHeight(x: int, z: int): float {
@@ -79,8 +147,129 @@ fn findSpawnHeight(x: int, z: int): float {
   return 20.0
 }
 
+fn pointInRect(px: float, py: float, rx: float, ry: float, rw: float, rh: float): boolean {
+  return px >= rx && px <= rx + rw && py >= ry && py <= ry + rh
+}
+
+fn setToast(msg: string) {
+  CraftState.toastText = msg
+  CraftState.toastTimer = 2.2
+}
+
+fn computeDayLight(dayTime: float): float {
+  let raw: float = sin(dayTime * 6.283185)
+  let shaped: float = raw * 0.52 + 0.58
+  return clampf(shaped, 0.24, 1.0)
+}
+
+fn spawnBreakDebris(bx: int, by: int, bz: int, blockId: int) {
+  mut i: int = 0
+  while i < 8 {
+    let d: Debris = SPAWN Debris()
+    d.x = (bx as float) + 0.25 + ((ROLL(0, 50) as float) / 100.0)
+    d.y = (by as float) + 0.25 + ((ROLL(0, 50) as float) / 100.0)
+    d.z = (bz as float) + 0.25 + ((ROLL(0, 50) as float) / 100.0)
+    d.vx = ((ROLL(0, 100) as float) - 50.0) * 0.055
+    d.vy = 2.2 + ((ROLL(0, 100) as float) * 0.025)
+    d.vz = ((ROLL(0, 100) as float) - 50.0) * 0.055
+    d.size = 0.12 + ((ROLL(0, 10) as float) * 0.01)
+    d.life = 0.42 + ((ROLL(0, 35) as float) * 0.01)
+    d.blockId = blockId
+    d.dead = false
+    i += 1
+  }
+}
+
+fn regenerateWorld(newSeed: int) {
+  CraftState.seed = newSeed
+  voxelGenerate(2, CraftState.seed)
+  CraftState.px = 0.5
+  CraftState.pz = 0.5
+  CraftState.py = findSpawnHeight(0, 0)
+  CraftState.fallPeakY = CraftState.py
+  CraftState.vy = 0.0
+  CraftState.health = 100.0
+  CraftState.hunger = 100.0
+  CraftState.flying = false
+  CraftState.hasTarget = false
+  setToast("WORLD SEED " + toString(CraftState.seed))
+}
+
+fn enterPlaying() {
+  CraftState.screen = GameScreen.PLAYING
+  disableCursor()
+  CraftState.cursorLocked = true
+  playSynth(360.0, 540.0, 0.08, 0.18, 0)
+}
+
+fn openScreen(target: GameScreen) {
+  CraftState.screen = target
+  enableCursor()
+  CraftState.cursorLocked = false
+  playSynth(280.0, 220.0, 0.06, 0.14, 0)
+}
+
+fn tryCraftRecipe(inId: int, inCost: int, outId: int, outGain: int, label: string) {
+  if CraftState.mode == GameMode.CREATIVE {
+    CraftState.selectedBlock = outId
+    CraftState.hotbar[CraftState.selectedSlot] = outId
+    playSynth(520.0, 820.0, 0.12, 0.18, 0)
+    setToast("SELECTED " + blockName(outId))
+    return
+  }
+  if CraftState.inv[inId] >= inCost {
+    CraftState.inv[inId] = CraftState.inv[inId] - inCost
+    CraftState.inv[outId] = CraftState.inv[outId] + outGain
+    playSynth(440.0, 780.0, 0.12, 0.2, 0)
+    setToast("CRAFTED " + label)
+  } else {
+    playSynth(180.0, 120.0, 0.1, 0.18, 3)
+    setToast("NEED " + toString(inCost) + " " + blockName(inId))
+  }
+}
+
+fn cycleBlock(delta: int) {
+  let palette: int[] = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+  mut idx: int = 0
+  mut i: int = 0
+  while i < 14 {
+    if palette[i] == CraftState.selectedBlock {
+      idx = i
+      break
+    }
+    i += 1
+  }
+  idx = idx + delta
+  if idx < 0 { idx = 13 }
+  if idx > 13 { idx = 0 }
+  CraftState.selectedBlock = palette[idx]
+  CraftState.hotbar[CraftState.selectedSlot] = palette[idx]
+}
+
+fn drawMenuButton(rx: float, ry: float, rw: float, rh: float, label: string, mx: float, my: float, accent: boolean): boolean {
+  let hovered: boolean = pointInRect(mx, my, rx, ry, rw, rh)
+  mut bg: Color = Color(24, 34, 52, 224)
+  if accent {
+    if hovered {
+      bg = Color(76, 178, 92, 245)
+    } else {
+      bg = Color(54, 142, 72, 232)
+    }
+  } else if hovered {
+    bg = Color(46, 62, 88, 242)
+  }
+  mut border: Color = Color(180, 204, 232, 150)
+  if hovered {
+    border = ColorHex("#FFFFFF")
+  }
+  drawRectRounded(rx, ry, rw, rh, 0.2, bg)
+  drawRectLines(rx, ry, rw, rh, border)
+  drawText(label, (rx + 18.0) as int, (ry + rh * 0.5 - 9.0) as int, 18, ColorHex("#FFFFFF"))
+  return hovered && mouseClicked(0)
+}
+
 system VoxelPlayerSystem {
-  tick() {
+  tick(ecs: VoxelEntities) {
     let dt: float = clampf(getDeltaTime(), 0.0, 0.05)
 
     if CraftState.initialized == false {
@@ -89,64 +278,150 @@ system VoxelPlayerSystem {
       CraftState.px = 0.5
       CraftState.pz = 0.5
       CraftState.py = findSpawnHeight(0, 0)
-      disableCursor()
-      CraftState.cursorLocked = true
+      CraftState.fallPeakY = CraftState.py
+      enableCursor()
+      CraftState.cursorLocked = false
     }
 
-    if keyPressed(Key.ESCAPE) {
-      if CraftState.cursorLocked {
-        enableCursor()
-        CraftState.cursorLocked = false
+    if CraftState.toastTimer > 0.0 {
+      CraftState.toastTimer = CraftState.toastTimer - dt
+    }
+    if CraftState.hurtFlash > 0.0 {
+      CraftState.hurtFlash = clampf(CraftState.hurtFlash - dt * 2.5, 0.0, 1.0)
+    }
+
+    // Smooth day/night cycle and live world tint
+    mut cycleSpeed: float = 0.0045
+    if CraftState.screen == GameScreen.PAUSED {
+      cycleSpeed = 0.0
+    }
+    CraftState.dayTime = CraftState.dayTime + dt * cycleSpeed
+    if CraftState.dayTime >= 1.0 {
+      CraftState.dayTime = CraftState.dayTime - 1.0
+    }
+    voxelSetDayLight(computeDayLight(CraftState.dayTime))
+
+    // Update 3D break-debris particles with deferred cleanup
+    for d in ecs.debris {
+      d.life = d.life - dt
+      if d.life <= 0.0 {
+        d.dead = true
+        continue
+      }
+      d.vy = d.vy - 18.0 * dt
+      let nx: float = d.x + d.vx * dt
+      let ny: float = d.y + d.vy * dt
+      let nz: float = d.z + d.vz * dt
+      if isSolidAt(nx, ny, nz) {
+        d.vy = -d.vy * 0.25
+        d.vx = d.vx * 0.6
+        d.vz = d.vz * 0.6
       } else {
-        disableCursor()
-        CraftState.cursorLocked = true
+        d.x = nx
+        d.y = ny
+        d.z = nz
+      }
+    }
+    for d in ecs.debris {
+      if d.dead {
+        DESTROY d
       }
     }
 
-    if keyPressed(Key.R) {
-      CraftState.seed += 7
-      voxelGenerate(2, CraftState.seed)
-      CraftState.px = 0.5
-      CraftState.pz = 0.5
-      CraftState.py = findSpawnHeight(0, 0)
-      CraftState.vy = 0.0
-      playSynth(300.0, 620.0, 0.22, 0.2, 3)
+    // Global utility keys
+    if keyPressed(Key.F3) {
+      CraftState.showDebug = (CraftState.showDebug == false)
+      playSynth(500.0, 580.0, 0.05, 0.1, 0)
     }
-
+    if keyPressed(Key.F6) {
+      CraftState.dayTime = CraftState.dayTime + 0.125
+      if CraftState.dayTime >= 1.0 { CraftState.dayTime = CraftState.dayTime - 1.0 }
+      setToast("TIME ADVANCED")
+      playSynth(320.0, 520.0, 0.08, 0.12, 0)
+    }
     if keyPressed(Key.F5) {
       let saved: boolean = voxelSave("world.grimvox")
       if saved {
+        setToast("SAVED world.grimvox")
         playSynth(520.0, 880.0, 0.14, 0.2, 0)
       }
     }
-
     if keyPressed(Key.F9) {
       let loaded: boolean = voxelLoad("world.grimvox")
       if loaded {
+        setToast("LOADED world.grimvox")
         playSynth(440.0, 660.0, 0.14, 0.2, 0)
       }
     }
 
-    // Hotbar number keys
-    if keyPressed(Key.ONE) { CraftState.selectedBlock = 1 }
-    if keyPressed(Key.TWO) { CraftState.selectedBlock = 2 }
-    if keyPressed(Key.THREE) { CraftState.selectedBlock = 3 }
-    if keyPressed(Key.FOUR) { CraftState.selectedBlock = 4 }
-    if keyPressed(Key.FIVE) { CraftState.selectedBlock = 6 }
-    if keyPressed(Key.SIX) { CraftState.selectedBlock = 7 }
-    if keyPressed(Key.SEVEN) { CraftState.selectedBlock = 8 }
-    if keyPressed(Key.EIGHT) { CraftState.selectedBlock = 9 }
+    // Screen-specific controls
+    if CraftState.screen == GameScreen.TITLE {
+      CraftState.orbitAngle = CraftState.orbitAngle + dt * 0.16
+      return
+    }
 
-    // Scroll wheel hotbar cycle
+    if CraftState.screen == GameScreen.PAUSED {
+      if keyPressed(Key.ESCAPE) {
+        enterPlaying()
+      }
+      return
+    }
+
+    if CraftState.screen == GameScreen.INVENTORY {
+      if keyPressed(Key.ESCAPE) || keyPressed(Key.E) {
+        enterPlaying()
+      }
+      return
+    }
+
+    // PLAYING state
+    if keyPressed(Key.ESCAPE) {
+      openScreen(GameScreen.PAUSED)
+      return
+    }
+    if keyPressed(Key.E) {
+      openScreen(GameScreen.INVENTORY)
+      return
+    }
+    if keyPressed(Key.R) {
+      regenerateWorld(CraftState.seed + 7)
+      playSynth(300.0, 620.0, 0.22, 0.2, 3)
+    }
+    if keyPressed(Key.F) && CraftState.mode == GameMode.CREATIVE {
+      CraftState.flying = (CraftState.flying == false)
+      CraftState.vy = 0.0
+      if CraftState.flying {
+        setToast("FLIGHT ON")
+      } else {
+        setToast("FLIGHT OFF")
+      }
+      playSynth(420.0, 640.0, 0.08, 0.14, 0)
+    }
+
+    // Water flow simulation tick (matches cellular spread rule)
+    CraftState.waterTimer = CraftState.waterTimer + dt
+    if CraftState.waterTimer >= 0.45 {
+      CraftState.waterTimer = 0.0
+      voxelStepWater(floor(CraftState.px) as int, floor(CraftState.pz) as int, 10)
+    }
+
+    // Hotbar keys 1..9
+    if keyPressed(Key.ONE) { CraftState.selectedSlot = 0 }
+    if keyPressed(Key.TWO) { CraftState.selectedSlot = 1 }
+    if keyPressed(Key.THREE) { CraftState.selectedSlot = 2 }
+    if keyPressed(Key.FOUR) { CraftState.selectedSlot = 3 }
+    if keyPressed(Key.FIVE) { CraftState.selectedSlot = 4 }
+    if keyPressed(Key.SIX) { CraftState.selectedSlot = 5 }
+    if keyPressed(Key.SEVEN) { CraftState.selectedSlot = 6 }
+    if keyPressed(Key.EIGHT) { CraftState.selectedSlot = 7 }
+    if keyPressed(Key.NINE) { CraftState.selectedSlot = 8 }
+    CraftState.selectedBlock = CraftState.hotbar[CraftState.selectedSlot]
+
     let wheel: float = getMouseWheelMove()
     if wheel > 0.1 {
-      CraftState.selectedBlock += 1
-      if CraftState.selectedBlock == 5 { CraftState.selectedBlock = 6 }
-      if CraftState.selectedBlock > 9 { CraftState.selectedBlock = 1 }
+      cycleBlock(1)
     } else if wheel < -0.1 {
-      CraftState.selectedBlock -= 1
-      if CraftState.selectedBlock == 5 { CraftState.selectedBlock = 4 }
-      if CraftState.selectedBlock < 1 { CraftState.selectedBlock = 9 }
+      cycleBlock(-1)
     }
 
     if CraftState.cursorLocked == false {
@@ -159,7 +434,7 @@ system VoxelPlayerSystem {
 
     // First-person mouse look
     let sensitivity: float = 0.0024
-    CraftState.yaw += getMouseDeltaX() * sensitivity
+    CraftState.yaw = CraftState.yaw + getMouseDeltaX() * sensitivity
     CraftState.pitch = clampf(CraftState.pitch - getMouseDeltaY() * sensitivity, -1.48, 1.48)
 
     let fwdX: float = cos(CraftState.pitch) * sin(CraftState.yaw)
@@ -194,11 +469,21 @@ system VoxelPlayerSystem {
     if moveLen > 0.001 {
       moveX = moveX / moveLen
       moveZ = moveZ / moveLen
+      if CraftState.mode == GameMode.SURVIVAL {
+        mut drain: float = 0.35
+        if keyDown(Key.LEFT_SHIFT) {
+          drain = 0.9
+        }
+        CraftState.hunger = clampf(CraftState.hunger - drain * dt, 0.0, 100.0)
+      }
     }
 
     mut speed: float = 6.2
     if keyDown(Key.LEFT_SHIFT) {
       speed = 10.5
+    }
+    if CraftState.flying {
+      speed = speed * 1.45
     }
 
     let nextX: float = CraftState.px + moveX * speed * dt
@@ -210,30 +495,67 @@ system VoxelPlayerSystem {
       CraftState.pz = nextZ
     }
 
-    // Gravity + jump
-    if keyPressed(Key.SPACE) && CraftState.onGround {
-      CraftState.vy = 8.4
-      CraftState.onGround = false
-      playSynth(180.0, 320.0, 0.1, 0.14, 3)
-    }
-    CraftState.vy -= 21.0 * dt
-    let nextY: float = CraftState.py + CraftState.vy * dt
-    if CraftState.vy <= 0.0 && isSolidAt(CraftState.px, nextY - 1.62, CraftState.pz) {
-      CraftState.py = (floor(nextY - 1.62) + 1.0) + 1.62
+    // Movement: Creative flight OR Survival/normal gravity + fall damage
+    if CraftState.flying {
+      mut flyY: float = 0.0
+      if keyDown(Key.SPACE) { flyY += 1.0 }
+      if keyDown(Key.C) { flyY -= 1.0 }
+      let targetY: float = CraftState.py + flyY * 9.5 * dt
+      if isSolidAt(CraftState.px, targetY - 1.5, CraftState.pz) == false && isSolidAt(CraftState.px, targetY + 0.2, CraftState.pz) == false {
+        CraftState.py = clampf(targetY, 2.0, 44.0)
+      }
       CraftState.vy = 0.0
-      CraftState.onGround = true
-    } else if CraftState.vy > 0.0 && isSolidAt(CraftState.px, nextY + 0.2, CraftState.pz) {
-      CraftState.vy = 0.0
+      CraftState.wasFalling = false
     } else {
-      CraftState.py = nextY
-      CraftState.onGround = false
+      if keyPressed(Key.SPACE) && CraftState.onGround {
+        CraftState.vy = 8.4
+        CraftState.onGround = false
+        playSynth(180.0, 320.0, 0.1, 0.14, 3)
+      }
+      CraftState.vy = CraftState.vy - 21.0 * dt
+      if CraftState.vy < -0.5 {
+        if CraftState.wasFalling == false {
+          CraftState.wasFalling = true
+          CraftState.fallPeakY = CraftState.py
+        }
+      }
+      let nextY: float = CraftState.py + CraftState.vy * dt
+      if CraftState.vy <= 0.0 && isSolidAt(CraftState.px, nextY - 1.62, CraftState.pz) {
+        let landedY: float = (floor(nextY - 1.62) + 1.0) + 1.62
+        if CraftState.wasFalling && CraftState.mode == GameMode.SURVIVAL {
+          let drop: float = CraftState.fallPeakY - landedY
+          if drop > 4.5 {
+            let dmg: float = (drop - 3.5) * 9.0
+            CraftState.health = clampf(CraftState.health - dmg, 0.0, 100.0)
+            CraftState.hurtFlash = 0.85
+            playSynth(140.0, 58.0, 0.18, 0.25, 4)
+            setToast("FALL DAMAGE -" + toString(dmg as int))
+          }
+        }
+        CraftState.py = landedY
+        CraftState.vy = 0.0
+        CraftState.onGround = true
+        CraftState.wasFalling = false
+      } else if CraftState.vy > 0.0 && isSolidAt(CraftState.px, nextY + 0.2, CraftState.pz) {
+        CraftState.vy = 0.0
+      } else {
+        CraftState.py = nextY
+        CraftState.onGround = false
+      }
     }
 
-    if CraftState.py < -8.0 {
+    if CraftState.mode == GameMode.SURVIVAL && CraftState.hunger > 70.0 && CraftState.health < 100.0 {
+      CraftState.health = clampf(CraftState.health + dt * 2.2, 0.0, 100.0)
+    }
+    if CraftState.py < -8.0 || CraftState.health <= 0.0 {
       CraftState.px = 0.5
       CraftState.pz = 0.5
       CraftState.py = findSpawnHeight(0, 0)
+      CraftState.fallPeakY = CraftState.py
       CraftState.vy = 0.0
+      CraftState.health = 100.0
+      CraftState.hunger = 100.0
+      setToast("RESPAWNED AT SPAWN")
     }
 
     // Voxel raycast for break/place targeting
@@ -247,7 +569,12 @@ system VoxelPlayerSystem {
       CraftState.placeZ = voxelPlaceZ()
 
       if mouseClicked(0) {
+        let brokenId: int = voxelGet(CraftState.hitX, CraftState.hitY, CraftState.hitZ)
         voxelSet(CraftState.hitX, CraftState.hitY, CraftState.hitZ, 0)
+        spawnBreakDebris(CraftState.hitX, CraftState.hitY, CraftState.hitZ, brokenId)
+        if CraftState.mode == GameMode.SURVIVAL && brokenId >= 1 && brokenId <= 15 && brokenId != 5 {
+          CraftState.inv[brokenId] = CraftState.inv[brokenId] + 1
+        }
         playSynth(220.0, 72.0, 0.1, 0.22, 4)
       } else if mouseClicked(1) {
         let playerFootX: int = floor(CraftState.px) as int
@@ -255,9 +582,16 @@ system VoxelPlayerSystem {
         let playerHeadY: int = floor(CraftState.py) as int
         let playerFootY: int = floor(CraftState.py - 1.4) as int
         let overlapsPlayer: boolean = CraftState.placeX == playerFootX && CraftState.placeZ == playerFootZ && (CraftState.placeY == playerHeadY || CraftState.placeY == playerFootY)
-        if overlapsPlayer == false {
+        let hasStock: boolean = CraftState.mode == GameMode.CREATIVE || CraftState.inv[CraftState.selectedBlock] > 0
+        if overlapsPlayer == false && hasStock {
           voxelSet(CraftState.placeX, CraftState.placeY, CraftState.placeZ, CraftState.selectedBlock)
+          if CraftState.mode == GameMode.SURVIVAL {
+            CraftState.inv[CraftState.selectedBlock] = CraftState.inv[CraftState.selectedBlock] - 1
+          }
           playSynth(160.0, 95.0, 0.08, 0.22, 3)
+        } else if hasStock == false {
+          setToast("OUT OF " + blockName(CraftState.selectedBlock))
+          playSynth(140.0, 90.0, 0.08, 0.14, 3)
         }
       }
     }
@@ -265,38 +599,86 @@ system VoxelPlayerSystem {
 }
 
 system VoxelRenderSystem {
-  tick() {
+  tick(ecs: VoxelEntities) {
     let w: float = screenWidth() as float
     let h: float = screenHeight() as float
     let midX: float = w * 0.5
     let midY: float = h * 0.5
+    let mx: float = mouseX() as float
+    let my: float = mouseY() as float
 
-    let fwdX: float = cos(CraftState.pitch) * sin(CraftState.yaw)
-    let fwdY: float = sin(CraftState.pitch)
-    let fwdZ: float = -cos(CraftState.pitch) * cos(CraftState.yaw)
+    let light: float = computeDayLight(CraftState.dayTime)
+    let skyTopR: int = (10.0 + light * 52.0) as int
+    let skyTopG: int = (16.0 + light * 124.0) as int
+    let skyTopB: int = (38.0 + light * 217.0) as int
+    let skyBotR: int = (24.0 + light * 160.0) as int
+    let skyBotG: int = (30.0 + light * 196.0) as int
+    let skyBotB: int = (56.0 + light * 199.0) as int
+
+    drawGradientV(0.0, 0.0, w, h, Color(skyTopR, skyTopG, skyTopB, 255), Color(skyBotR, skyBotG, skyBotB, 255))
+
+    // Night stars when daylight dips below dusk
+    if light < 0.62 {
+      let starAlpha: int = clampf((0.62 - light) * 600.0, 0.0, 220.0) as int
+      mut si: int = 0
+      while si < 28 {
+        let sx: float = (((si * 197 + 43) % 1000) as float) * w * 0.001
+        let sy: float = (((si * 113 + 17) % 450) as float) * h * 0.001
+        DRAW_CIRCLE(sx, sy, 1.5, Color(240, 246, 255, starAlpha))
+        si += 1
+      }
+    }
+
+    // Choose orbiting camera on Title Screen vs first-person camera in-game
+    mut camX: float = CraftState.px
+    mut camY: float = CraftState.py
+    mut camZ: float = CraftState.pz
+    mut tgtX: float = CraftState.px + cos(CraftState.pitch) * sin(CraftState.yaw)
+    mut tgtY: float = CraftState.py + sin(CraftState.pitch)
+    mut tgtZ: float = CraftState.pz - cos(CraftState.pitch) * cos(CraftState.yaw)
+
+    if CraftState.screen == GameScreen.TITLE {
+      camX = cos(CraftState.orbitAngle) * 28.0
+      camY = 23.0 + sin(CraftState.orbitAngle * 1.3) * 2.5
+      camZ = sin(CraftState.orbitAngle) * 28.0
+      tgtX = 0.0
+      tgtY = 10.0
+      tgtZ = 0.0
+    }
 
     let camera = Camera3D(
-      Vector3(CraftState.px, CraftState.py, CraftState.pz),
-      Vector3(CraftState.px + fwdX, CraftState.py + fwdY, CraftState.pz + fwdZ),
+      Vector3(camX, camY, camZ),
+      Vector3(tgtX, tgtY, tgtZ),
       Vector3(0.0, 1.0, 0.0),
       70.0,
       0
     )
 
-    // Atmospheric daylight sky gradient
-    drawGradientV(0.0, 0.0, w, h, ColorHex("#3D8BFF"), ColorHex("#B8E2FF"))
-
     beginMode3D(camera)
 
-    // Distant warm sun
-    drawSphere(CraftState.px + 60.0, 62.0, CraftState.pz - 75.0, 10.0, ColorHex("#FFF3B0"))
-    drawSphere(CraftState.px + 60.0, 62.0, CraftState.pz - 76.0, 14.0, Color(255, 240, 160, 75))
+    // Orbiting Sun & Moon
+    let sunAngle: float = CraftState.dayTime * 6.283185
+    let sunX: float = camX + cos(sunAngle) * 76.0
+    let sunY: float = 12.0 + sin(sunAngle) * 62.0
+    let sunZ: float = camZ - 58.0
+    drawSphere(sunX, sunY, sunZ, 8.5, ColorHex("#FFF3B0"))
+    drawSphere(sunX, sunY, sunZ, 12.5, Color(255, 232, 138, 72))
 
-    // Chunked face-culled voxel world!
-    voxelDraw(CraftState.px, CraftState.py, CraftState.pz, 72.0)
+    let moonX: float = camX - cos(sunAngle) * 76.0
+    let moonY: float = 12.0 - sin(sunAngle) * 62.0
+    let moonZ: float = camZ - 58.0
+    drawSphere(moonX, moonY, moonZ, 6.2, ColorHex("#DCE8FF"))
 
-    // Wireframe highlight on targeted block
-    if CraftState.hasTarget {
+    // Chunked GPU VBO voxel world
+    voxelDraw(camX, camY, camZ, 82.0)
+
+    // 3D block break debris particles
+    for d in ecs.debris {
+      drawCube(d.x, d.y, d.z, d.size, d.size, d.size, blockColor(d.blockId))
+    }
+
+    // Target block highlight
+    if CraftState.screen == GameScreen.PLAYING && CraftState.hasTarget {
       drawCubeWires(
         (CraftState.hitX as float) + 0.5,
         (CraftState.hitY as float) + 0.5,
@@ -304,45 +686,227 @@ system VoxelRenderSystem {
         1.03,
         1.03,
         1.03,
-        Color(255, 255, 255, 220)
+        Color(255, 255, 255, 225)
       )
     }
 
     endMode3D()
 
-    // Crisp center crosshair
-    drawLine(midX - 9.0, midY, midX + 9.0, midY, 2.0, Color(255, 255, 255, 220))
-    drawLine(midX, midY - 9.0, midX, midY + 9.0, 2.0, Color(255, 255, 255, 220))
-
-    // Top-left status pill
-    drawRectRounded(14.0, 14.0, 310.0, 84.0, 0.25, Color(12, 20, 34, 175))
-    drawText("VOXEL CRAFT", 26, 20, 20, ColorHex("#FFFFFF"))
-    drawText("BLOCKS " + toString(voxelCount()) + "  |  SEED " + toString(CraftState.seed), 26, 46, 14, ColorHex("#B8E2FF"))
-    drawText("QUADS " + toString(voxelQuadCount()) + "  |  GREEDY " + toString(voxelGreedyQuadCount()) + "  |  F5/F9 SAVE", 26, 68, 12, ColorHex("#FFE27A"))
-    drawFPS((w - 86.0) as int, 16)
-
-    // Hotbar
-    let barW: float = 420.0
-    let barX: float = midX - barW * 0.5
-    let barY: float = h - 66.0
-    drawRectRounded(barX, barY, barW, 52.0, 0.25, Color(12, 18, 30, 195))
-
-    let slotIds: int[] = [1, 2, 3, 4, 6, 7, 8, 9]
-    mut slotIndex: int = 0
-    for bid in slotIds {
-      let sx: float = barX + 12.0 + (slotIndex as float) * 50.0
-      if bid == CraftState.selectedBlock {
-        drawRectRounded(sx - 3.0, barY + 5.0, 42.0, 42.0, 0.2, ColorHex("#FFFFFF"))
-      }
-      drawRectRounded(sx, barY + 8.0, 36.0, 36.0, 0.2, blockColor(bid))
-      drawText(toString(slotIndex + 1), (sx + 4.0) as int, (barY + 10.0) as int, 12, ColorHex("#101828"))
-      slotIndex += 1
+    if CraftState.hurtFlash > 0.01 {
+      drawRectRounded(0.0, 0.0, w, h, 0.0, Color(210, 32, 32, (CraftState.hurtFlash * 95.0) as int))
     }
 
-    drawText(blockName(CraftState.selectedBlock), (midX - 42.0) as int, (barY - 24.0) as int, 16, ColorHex("#FFFFFF"))
-    if CraftState.cursorLocked == false {
-      drawRectRounded(midX - 180.0, midY - 30.0, 360.0, 56.0, 0.3, Color(12, 20, 34, 210))
-      drawText("CLICK TO LOCK MOUSE  |  ESC RELEASE", (midX - 160.0) as int, (midY - 12.0) as int, 16, ColorHex("#FFFFFF"))
+    // TITLE SCREEN OVERLAY
+    if CraftState.screen == GameScreen.TITLE {
+      drawRectRounded(midX - 240.0, midY - 190.0, 480.0, 370.0, 0.08, Color(10, 16, 28, 212))
+      drawRectLines(midX - 240.0, midY - 190.0, 480.0, 370.0, Color(148, 206, 255, 165))
+      drawText("VOXEL CRAFT", (midX - 150.0) as int, (midY - 152.0) as int, 42, ColorHex("#FFFFFF"))
+      drawText("GRIMOIRE x BLOOD VOXEL EDITION", (midX - 152.0) as int, (midY - 102.0) as int, 14, ColorHex("#FFE27A"))
+
+      if drawMenuButton(midX - 150.0, midY - 56.0, 300.0, 48.0, "PLAY WORLD", mx, my, true) {
+        enterPlaying()
+      }
+      mut modeLabel: string = "MODE: CREATIVE"
+      if CraftState.mode == GameMode.SURVIVAL {
+        modeLabel = "MODE: SURVIVAL"
+      }
+      if drawMenuButton(midX - 150.0, midY + 8.0, 300.0, 44.0, modeLabel, mx, my, false) {
+        if CraftState.mode == GameMode.SURVIVAL {
+          CraftState.mode = GameMode.CREATIVE
+        } else {
+          CraftState.mode = GameMode.SURVIVAL
+        }
+        CraftState.flying = false
+        playSynth(380.0, 480.0, 0.07, 0.14, 0)
+      }
+      if drawMenuButton(midX - 150.0, midY + 68.0, 300.0, 44.0, "NEW SEED (" + toString(CraftState.seed) + ")", mx, my, false) {
+        regenerateWorld(CraftState.seed + 13)
+        playSynth(300.0, 620.0, 0.16, 0.18, 3)
+      }
+
+      drawText("WASD Move  |  Mouse Look  |  LMB Break  |  RMB Place", (midX - 198.0) as int, (midY + 132.0) as int, 12, ColorHex("#BFD9F5"))
+      drawText("E Craft/Blocks  |  F3 Debug  |  F5/F9 Save/Load  |  F6 Time", (midX - 208.0) as int, (midY + 152.0) as int, 12, ColorHex("#BFD9F5"))
+      return
+    }
+
+    // Center crosshair while playing
+    if CraftState.screen == GameScreen.PLAYING {
+      drawLine(midX - 9.0, midY, midX + 9.0, midY, 2.0, Color(255, 255, 255, 225))
+      drawLine(midX, midY - 9.0, midX, midY + 9.0, 2.0, Color(255, 255, 255, 225))
+    }
+
+    // Top-right compact FPS + Mode badge
+    drawRectRounded(w - 192.0, 14.0, 178.0, 40.0, 0.25, Color(12, 20, 34, 185))
+    mut modeBadge: string = "CREATIVE"
+    if CraftState.mode == GameMode.SURVIVAL {
+      modeBadge = "SURVIVAL"
+    } else if CraftState.flying {
+      modeBadge = "CREATIVE FLY"
+    }
+    drawText(modeBadge, (w - 180.0) as int, 25, 13, ColorHex("#FFE27A"))
+    drawFPS((w - 86.0) as int, 24)
+
+    // F3 Debug overlay
+    if CraftState.showDebug {
+      let bx: int = floor(CraftState.px) as int
+      let bz: int = floor(CraftState.pz) as int
+      let biomeId: int = voxelBiomeAt(bx, bz)
+      let hourVal: int = ((CraftState.dayTime * 24.0) as int) % 24
+      drawRectRounded(14.0, 14.0, 344.0, 152.0, 0.14, Color(10, 16, 28, 202))
+      drawText("F3 DEBUG — VOXEL CRAFT", 26, 22, 16, ColorHex("#FFE27A"))
+      drawText("XYZ: " + toString(bx) + " / " + toString(floor(CraftState.py) as int) + " / " + toString(bz), 26, 46, 14, ColorHex("#FFFFFF"))
+      drawText("BIOME: " + biomeName(biomeId) + "  |  SEED: " + toString(CraftState.seed), 26, 68, 14, ColorHex("#B8E2FF"))
+      drawText("TIME: " + toString(hourVal) + ":00  |  LIGHT: " + toString((light * 100.0) as int) + "%", 26, 90, 14, ColorHex("#FFFFFF"))
+      drawText("BLOCKS: " + toString(voxelCount()), 26, 112, 14, ColorHex("#A8F5C8"))
+      drawText("QUADS: " + toString(voxelQuadCount()) + "  |  GREEDY: " + toString(voxelGreedyQuadCount()), 26, 134, 14, ColorHex("#FFE27A"))
+    }
+
+    // Toast notification
+    if CraftState.toastTimer > 0.0 {
+      drawRectRounded(midX - 150.0, 22.0, 300.0, 34.0, 0.3, Color(12, 20, 34, 210))
+      drawText(CraftState.toastText, (midX - 110.0) as int, 31, 15, ColorHex("#FFE27A"))
+    }
+
+    // Hotbar (9 slots)
+    let barW: float = 472.0
+    let barX: float = midX - barW * 0.5
+    let barY: float = h - 66.0
+    drawRectRounded(barX, barY, barW, 54.0, 0.22, Color(12, 18, 30, 205))
+
+    mut slotIdx: int = 0
+    while slotIdx < 9 {
+      let bid: int = CraftState.hotbar[slotIdx]
+      let sx: float = barX + 12.0 + (slotIdx as float) * 50.0
+      if slotIdx == CraftState.selectedSlot {
+        drawRectRounded(sx - 3.0, barY + 6.0, 42.0, 42.0, 0.2, ColorHex("#FFFFFF"))
+      }
+      drawRectRounded(sx, barY + 9.0, 36.0, 36.0, 0.2, blockColor(bid))
+      drawText(toString(slotIdx + 1), (sx + 3.0) as int, (barY + 10.0) as int, 11, ColorHex("#101828"))
+      if CraftState.mode == GameMode.SURVIVAL {
+        drawText(toString(CraftState.inv[bid]), (sx + 18.0) as int, (barY + 30.0) as int, 11, ColorHex("#FFFFFF"))
+      }
+      slotIdx += 1
+    }
+
+    // Survival Health + Hunger bars above hotbar
+    if CraftState.mode == GameMode.SURVIVAL {
+      let barStatW: float = 180.0
+      drawRectRounded(barX, barY - 26.0, barStatW, 14.0, 0.4, Color(20, 20, 28, 195))
+      drawRectRounded(barX + 2.0, barY - 24.0, (barStatW - 4.0) * (CraftState.health / 100.0), 10.0, 0.4, ColorHex("#FF5468"))
+      drawText("HP " + toString(CraftState.health as int), (barX + 6.0) as int, (barY - 42.0) as int, 12, ColorHex("#FFD0D6"))
+
+      let hunX: float = barX + barW - barStatW
+      drawRectRounded(hunX, barY - 26.0, barStatW, 14.0, 0.4, Color(20, 20, 28, 195))
+      drawRectRounded(hunX + 2.0, barY - 24.0, (barStatW - 4.0) * (CraftState.hunger / 100.0), 10.0, 0.4, ColorHex("#FFA940"))
+      drawText("FOOD " + toString(CraftState.hunger as int), (hunX + 6.0) as int, (barY - 42.0) as int, 12, ColorHex("#FFE8C2"))
+    }
+
+    drawText(blockName(CraftState.selectedBlock), (midX - 52.0) as int, (barY - 44.0) as int, 15, ColorHex("#FFFFFF"))
+
+    // PAUSE MENU OVERLAY
+    if CraftState.screen == GameScreen.PAUSED {
+      drawRectRounded(0.0, 0.0, w, h, 0.0, Color(6, 10, 18, 130))
+      drawRectRounded(midX - 190.0, midY - 196.0, 380.0, 392.0, 0.08, Color(14, 22, 38, 238))
+      drawRectLines(midX - 190.0, midY - 196.0, 380.0, 392.0, Color(148, 206, 255, 165))
+      drawText("PAUSED", (midX - 58.0) as int, (midY - 168.0) as int, 28, ColorHex("#FFFFFF"))
+
+      if drawMenuButton(midX - 140.0, midY - 118.0, 280.0, 42.0, "RESUME", mx, my, true) {
+        enterPlaying()
+      }
+      mut modeTxt: string = "SWITCH TO SURVIVAL"
+      if CraftState.mode == GameMode.SURVIVAL {
+        modeTxt = "SWITCH TO CREATIVE"
+      }
+      if drawMenuButton(midX - 140.0, midY - 64.0, 280.0, 42.0, modeTxt, mx, my, false) {
+        if CraftState.mode == GameMode.SURVIVAL {
+          CraftState.mode = GameMode.CREATIVE
+          setToast("CREATIVE MODE")
+        } else {
+          CraftState.mode = GameMode.SURVIVAL
+          setToast("SURVIVAL MODE")
+        }
+        CraftState.flying = false
+      }
+      if drawMenuButton(midX - 140.0, midY - 10.0, 280.0, 42.0, "SAVE WORLD (F5)", mx, my, false) {
+        if voxelSave("world.grimvox") {
+          setToast("SAVED world.grimvox")
+          playSynth(520.0, 880.0, 0.14, 0.2, 0)
+        }
+      }
+      if drawMenuButton(midX - 140.0, midY + 44.0, 280.0, 42.0, "LOAD WORLD (F9)", mx, my, false) {
+        if voxelLoad("world.grimvox") {
+          setToast("LOADED world.grimvox")
+          playSynth(440.0, 660.0, 0.14, 0.2, 0)
+        }
+      }
+      if drawMenuButton(midX - 140.0, midY + 98.0, 280.0, 42.0, "NEW WORLD", mx, my, false) {
+        regenerateWorld(CraftState.seed + 11)
+        enterPlaying()
+      }
+      if drawMenuButton(midX - 140.0, midY + 150.0, 280.0, 36.0, "TITLE SCREEN", mx, my, false) {
+        openScreen(GameScreen.TITLE)
+      }
+      return
+    }
+
+    // INVENTORY & CRAFTING OVERLAY
+    if CraftState.screen == GameScreen.INVENTORY {
+      drawRectRounded(0.0, 0.0, w, h, 0.0, Color(6, 10, 18, 150))
+      let panelX: float = midX - 350.0
+      let panelY: float = midY - 210.0
+      drawRectRounded(panelX, panelY, 700.0, 410.0, 0.06, Color(14, 22, 38, 244))
+      drawRectLines(panelX, panelY, 700.0, 410.0, Color(148, 206, 255, 165))
+      drawText("BLOCKS & CRAFTING (E / ESC TO CLOSE)", (panelX + 26.0) as int, (panelY + 20.0) as int, 20, ColorHex("#FFFFFF"))
+
+      // 14 placeable blocks grid
+      let allBlocks: int[] = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+      mut bi: int = 0
+      while bi < 14 {
+        let bid: int = allBlocks[bi]
+        let col: int = bi % 5
+        let row: int = bi / 5
+        let bx: float = panelX + 26.0 + (col as float) * 84.0
+        let by: float = panelY + 64.0 + (row as float) * 86.0
+        let hover: boolean = pointInRect(mx, my, bx, by, 74.0, 74.0)
+        mut cellBg: Color = Color(26, 36, 56, 235)
+        if hover {
+          cellBg = Color(54, 72, 102, 245)
+        }
+        drawRectRounded(bx, by, 74.0, 74.0, 0.14, cellBg)
+        if bid == CraftState.selectedBlock {
+          drawRectLines(bx, by, 74.0, 74.0, ColorHex("#FFE27A"))
+        }
+        drawRectRounded(bx + 19.0, by + 10.0, 36.0, 36.0, 0.18, blockColor(bid))
+        drawText(blockName(bid), (bx + 6.0) as int, (by + 51.0) as int, 9, ColorHex("#E8F2FF"))
+        if CraftState.mode == GameMode.SURVIVAL {
+          drawText(toString(CraftState.inv[bid]), (bx + 54.0) as int, (by + 6.0) as int, 11, ColorHex("#FFE27A"))
+        }
+        if hover && mouseClicked(0) {
+          CraftState.selectedBlock = bid
+          CraftState.hotbar[CraftState.selectedSlot] = bid
+          playSynth(420.0, 560.0, 0.06, 0.12, 0)
+        }
+        bi += 1
+      }
+
+      // Crafting recipes matching blood_engine/voxel_core.blood
+      drawText("CRAFTING", (panelX + 468.0) as int, (panelY + 64.0) as int, 16, ColorHex("#FFE27A"))
+      if drawMenuButton(panelX + 468.0, panelY + 94.0, 206.0, 44.0, "1 LOG -> 4 PLANKS", mx, my, false) {
+        tryCraftRecipe(6, 1, 14, 4, "4 PLANKS")
+      }
+      if drawMenuButton(panelX + 468.0, panelY + 150.0, 206.0, 44.0, "2 STONE -> 2 BRICK", mx, my, false) {
+        tryCraftRecipe(3, 2, 9, 2, "2 BRICK")
+      }
+      if drawMenuButton(panelX + 468.0, panelY + 206.0, 206.0, 44.0, "2 SAND -> 1 GLOW", mx, my, false) {
+        tryCraftRecipe(4, 2, 8, 1, "1 GLOWSTONE")
+      }
+      if drawMenuButton(panelX + 468.0, panelY + 262.0, 206.0, 44.0, "4 PLANKS -> 1 BRICK", mx, my, false) {
+        tryCraftRecipe(14, 4, 9, 1, "1 BRICK")
+      }
+      if drawMenuButton(panelX + 468.0, panelY + 332.0, 206.0, 44.0, "BACK TO GAME", mx, my, true) {
+        enterPlaying()
+      }
+      return
     }
   }
 }

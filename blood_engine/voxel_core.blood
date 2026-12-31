@@ -1,0 +1,100 @@
+namespace grimoire_engine
+
+@derive(Copy, Eq)
+pub enum Biome {
+    Ocean,
+    Desert,
+    Plains,
+    Forest,
+    SnowyPeaks,
+}
+
+@derive(Copy)
+pub struct BlockDef {
+    pub id: u8,
+    pub hardness: u32,
+    pub light_emit: u8,
+    pub opaque: bool,
+    pub liquid: bool,
+}
+
+pub fn block_def(id: u8) -> BlockDef {
+    match id {
+        1 => BlockDef { id: 1, hardness: 1, light_emit: 0, opaque: true, liquid: false },  // Grass
+        2 => BlockDef { id: 2, hardness: 1, light_emit: 0, opaque: true, liquid: false },  // Dirt
+        3 => BlockDef { id: 3, hardness: 3, light_emit: 0, opaque: true, liquid: false },  // Stone
+        4 => BlockDef { id: 4, hardness: 1, light_emit: 0, opaque: true, liquid: false },  // Sand
+        5 => BlockDef { id: 5, hardness: 0, light_emit: 0, opaque: false, liquid: true },  // Water
+        6 => BlockDef { id: 6, hardness: 2, light_emit: 0, opaque: true, liquid: false },  // Oak Log
+        7 => BlockDef { id: 7, hardness: 1, light_emit: 0, opaque: true, liquid: false },  // Leaves
+        8 => BlockDef { id: 8, hardness: 1, light_emit: 15, opaque: true, liquid: false }, // Glowstone
+        9 => BlockDef { id: 9, hardness: 3, light_emit: 0, opaque: true, liquid: false },  // Brick
+        10 => BlockDef { id: 10, hardness: 1, light_emit: 0, opaque: true, liquid: false }, // Snow
+        11 => BlockDef { id: 11, hardness: 3, light_emit: 0, opaque: true, liquid: false }, // Coal Ore
+        12 => BlockDef { id: 12, hardness: 4, light_emit: 0, opaque: true, liquid: false }, // Iron Ore
+        13 => BlockDef { id: 13, hardness: 5, light_emit: 0, opaque: true, liquid: false }, // Diamond Ore
+        14 => BlockDef { id: 14, hardness: 2, light_emit: 0, opaque: true, liquid: false }, // Planks
+        15 => BlockDef { id: 15, hardness: 1, light_emit: 0, opaque: true, liquid: false }, // Cactus
+        _ => BlockDef { id: 0, hardness: 0, light_emit: 0, opaque: false, liquid: false },
+    }
+}
+
+pub fn pick_biome(height: i64, moisture: i64) -> Biome {
+    if (height <= 9) {
+        return .Ocean
+    }
+    if (height >= 21) {
+        return .SnowyPeaks
+    }
+    if (moisture < 35) {
+        return .Desert
+    }
+    if (moisture > 65) {
+        return .Forest
+    }
+    .Plains
+}
+
+/// Computes effective block light level (0..15) combining sunlight and
+/// distance falloff from the nearest emissive block (Glowstone/torch).
+pub fn compute_block_light(sky_light: u8, emitter_light: u8, distance: u8) -> u8 {
+    let local = if (emitter_light > distance) { emitter_light - distance } else { 0 }
+    if (local > sky_light) { local } else { sky_light }
+}
+
+/// Cellular water spread rule (levels 1..8, 8 = source block).
+/// Returns the next water level for a cell given the block above and strongest neighbor.
+pub fn step_water_level(current: u8, above_is_water: bool, max_neighbor: u8) -> u8 {
+    if (current >= 8) {
+        return 8
+    }
+    if (above_is_water) {
+        return 7
+    }
+    if (max_neighbor > 1) {
+        let next = max_neighbor - 1
+        if (next > current) { return next }
+    }
+    current
+}
+
+/// Basic Minecraft crafting recipes (returns output block id, 0 if no match).
+pub fn craft_recipe(input_id: u8, input_count: u32) -> (u8, u32) {
+    // Oak Log (6) x1 -> Oak Planks (14) x4
+    if (input_id == 6 && input_count >= 1) {
+        return (14, 4)
+    }
+    // Dirt (2) + Stone (3) abstraction: Stone (3) x2 -> Brick (9) x2
+    if (input_id == 3 && input_count >= 2) {
+        return (9, 2)
+    }
+    // Sand (4) x2 -> Glowstone (8) x1
+    if (input_id == 4 && input_count >= 2) {
+        return (8, 1)
+    }
+    // Oak Planks (14) x4 -> Brick/Worktable accent (9) x1
+    if (input_id == 14 && input_count >= 4) {
+        return (9, 1)
+    }
+    (0, 0)
+}

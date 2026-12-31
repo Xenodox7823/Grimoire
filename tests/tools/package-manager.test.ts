@@ -9,6 +9,7 @@ import {
   listPackages,
   LOCKFILE_NAME,
   removePackage,
+  searchRegistry,
 } from "../../src/tools/package-manager";
 
 test("package manager adds, lists, reinstalls, and removes local packages with lockfile integrity", () => {
@@ -47,6 +48,45 @@ test("package manager adds, lists, reinstalls, and removes local packages with l
     assert.equal(removePackage({ projectRoot: projectDir }, "cool_math"), true);
     assert.equal(listPackages({ projectRoot: projectDir }).length, 0);
     assert.equal(existsSync(join(projectDir, ".grimoire", "packages", "cool_math")), false);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("searchRegistry filters entries from .grimoire/registry.json", () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), "grimoire-registry-test-"));
+
+  try {
+    assert.deepEqual(searchRegistry(tempRoot, "voxel"), []);
+    const metaDir = join(tempRoot, ".grimoire");
+    mkdirSync(metaDir, { recursive: true });
+    writeFileSync(
+      join(metaDir, "registry.json"),
+      JSON.stringify([
+        {
+          name: "voxel_pack",
+          version: "0.2.0",
+          description: "Extra voxel terrain biomes and blocks",
+          source: "../voxel_pack",
+        },
+        {
+          name: "ui_kit",
+          version: "0.1.0",
+          description: "Buttons and HUD widgets",
+          source: "../ui_kit",
+        },
+      ]),
+      "utf8",
+    );
+
+    assert.equal(searchRegistry(tempRoot, "").length, 2);
+    const voxelHits = searchRegistry(tempRoot, "biomes");
+    assert.equal(voxelHits.length, 1);
+    assert.equal(voxelHits[0]?.name, "voxel_pack");
+    const uiHits = searchRegistry(tempRoot, "UI_KIT");
+    assert.equal(uiHits.length, 1);
+    assert.equal(uiHits[0]?.version, "0.1.0");
+    assert.equal(searchRegistry(tempRoot, "nonexistent").length, 0);
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }

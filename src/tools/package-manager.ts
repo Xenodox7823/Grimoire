@@ -37,6 +37,33 @@ export interface PackageCommandOptions {
   readonly projectRoot: string;
 }
 
+export interface GrimoireRegistryEntry {
+  readonly name: string;
+  readonly version: string;
+  readonly description: string;
+  readonly source: string;
+}
+
+export function searchRegistry(
+  projectRoot: string,
+  query: string,
+): readonly GrimoireRegistryEntry[] {
+  const registryPath = resolve(projectRoot, ".grimoire", "registry.json");
+  if (!existsSync(registryPath)) {
+    return [];
+  }
+  const entries = JSON.parse(readFileSync(registryPath, "utf8")) as readonly GrimoireRegistryEntry[];
+  const needle = query.trim().toLowerCase();
+  if (needle.length === 0) {
+    return entries;
+  }
+  return entries.filter(
+    (entry) =>
+      entry.name.toLowerCase().includes(needle) ||
+      entry.description.toLowerCase().includes(needle),
+  );
+}
+
 export function listPackages(options: PackageCommandOptions): readonly GrimoireLockEntry[] {
   const lockfile = readLockfile(options.projectRoot);
   return Object.values(lockfile.packages).sort((a, b) => a.name.localeCompare(b.name));

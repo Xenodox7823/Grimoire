@@ -23,6 +23,7 @@ import {
   installPackages,
   listPackages,
   removePackage,
+  searchRegistry,
 } from "../tools/package-manager";
 
 const CLI_COMMANDS = new Set(["init", "doctor", "pkg", "scan", "ast", "check", "compile", "build", "run"]);
@@ -851,8 +852,19 @@ function runPkg(subcommand: string | undefined, args: readonly string[]): void {
       console.log(`Installed ${installed.length} package(s) and updated grimoire.lock.json.`);
       return;
     }
+    case "search": {
+      const matches = searchRegistry(projectRoot, args[0] ?? "");
+      if (matches.length === 0) {
+        console.log("No matching packages in .grimoire/registry.json.");
+        return;
+      }
+      for (const entry of matches) {
+        console.log(`${entry.name}@${entry.version} — ${entry.description} (${entry.source})`);
+      }
+      return;
+    }
     default:
-      throw new Error("Usage: grim pkg <list|add|remove|install> [args]");
+      throw new Error("Usage: grim pkg <list|add|remove|install|search> [args]");
   }
 }
 

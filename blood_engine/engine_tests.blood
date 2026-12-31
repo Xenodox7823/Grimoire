@@ -94,3 +94,50 @@ test "sandboxed Blood VM executes arithmetic, host calls, and traps out-of-gas l
     assert gas_err.is_err()
     assert vm2.gas_used == 10
 }
+
+test "Blood VM supports CALL/RET, MOD, NEG, and voxel host ops" {
+    let b = std.bytes.Bytes.new()
+    b.push_str("GRIMVM01")
+    b.push_u32_le(1)
+    b.push_u32_le(9)
+    // 0: CALL 3
+    push_inst(mut b, 18, 3)
+    // 1: HOST_VOXEL_GET -> pushes 8
+    push_inst(mut b, 24, 0)
+    // 2: HALT
+    push_inst(mut b, 255, 0)
+    // 3: subroutine: PUSH 18, PUSH 10, MOD (=8), HOST_VOXEL_SET, RET
+    push_inst(mut b, 1, 18)
+    push_inst(mut b, 1, 10)
+    push_inst(mut b, 21, 0)
+    push_inst(mut b, 23, 0)
+    push_inst(mut b, 19, 0)
+    push_inst(mut b, 255, 0)
+
+    let prog = decode_vm_program(b.view_of())?
+    let vm = new_vm()
+    let host = new_host()
+    run_vm(mut vm, mut host, prog.view_of(), 100)?
+    assert host.voxel_edits == 1
+    assert host.last_voxel_id == 8
+    assert vm.stack.len() == 1
+    assert vm.stack[0] == 8
+}
+
+test "voxel_core biomes, water flow, lighting, and crafting rules" {
+    assert pick_biome(5, 50) == .Ocean
+    assert pick_biome(22, 50) == .SnowyPeaks
+    assert pick_biome(14, 20) == .Desert
+    assert pick_biome(14, 80) == .Forest
+    assert pick_biome(14, 50) == .Plains
+
+    assert block_def(8).light_emit == 15
+    assert block_def(5).liquid
+    assert compute_block_light(4, 15, 3) == 12
+    assert step_water_level(0, false, 6) == 5
+    assert step_water_level(0, true, 0) == 7
+
+    let (out_id, out_count) = craft_recipe(6, 1)
+    assert out_id == 14
+    assert out_count == 4
+}

@@ -1091,3 +1091,60 @@ test("Option B (.grim -> GRIMVM01) bytecode emitter produces valid binary image"
   assert.equal(magic, "GRIMVM01");
   assert.ok(result.bytecode.byteLength >= 16 + 8);
 });
+
+test("compiler emits voxelBiomeAt, voxelSetDayLight, and voxelStepWater bindings", () => {
+  const source = [
+    "let biome: int = voxelBiomeAt(10, -4)",
+    "voxelSetDayLight(0.65)",
+    "let moved: int = voxelStepWater(0, 0, 10)",
+  ].join("\n");
+
+  const result = compileSource(source, { emitCpp: true });
+  assert.equal(result.diagnostics.filter((d) => d.severity === "error").length, 0);
+  assert.ok(result.cpp?.includes("grimoire::voxel_biome_at((int)10, (int)(-4))"));
+  assert.ok(result.cpp?.includes("grimoire::voxel_set_day_light((float)0.65);"));
+  assert.ok(result.cpp?.includes("grimoire::voxel_step_water((int)0, (int)0, (int)10)"));
+});
+
+test("Option A lowers imports, arrays, indexing, .length(), and SPAWN", () => {
+  const source = [
+    "import { Vector2 } from \"std:math\"",
+    "entity Cube { mut id: int = 1 }",
+    "fn inspect(host: int): int {",
+    "  let nums: int[] = [10, 20, 30]",
+    "  let first: int = nums[0]",
+    "  let n: int = nums.length()",
+    "  let e = SPAWN Cube()",
+    "  return first + n",
+    "}",
+  ].join("\n");
+
+  const result = compileSource(source, { emitBlood: true });
+  assert.equal(result.diagnostics.filter((d) => d.severity === "error").length, 0);
+  assert.ok(result.blood?.includes("// import from"));
+  assert.ok(result.blood?.includes("[10, 20, 30]"));
+  assert.ok(result.blood?.includes("nums[0]"));
+  assert.ok(result.blood?.includes("nums.len()"));
+  assert.ok(result.blood?.includes("spawn_entity(mut host, 0)"));
+});
+
+test("Option B emits MOD, HOST_VOXEL_SET, and HOST_VOXEL_GET opcodes", () => {
+  const source = [
+    "let block: int = 18 % 10",
+    "voxelSetVm(block)",
+    "let readBack: int = voxelGetVm()",
+  ].join("\n");
+
+  const result = compileSource(source, { emitBytecode: true });
+  assert.equal(result.diagnostics.filter((d) => d.severity === "error").length, 0);
+  assert.ok(result.bytecode !== undefined);
+  const bytes = result.bytecode;
+  const opcodes: number[] = [];
+  for (let i = 16; i < bytes.length; i += 8) {
+    const op = bytes[i];
+    if (op !== undefined) opcodes.push(op);
+  }
+  assert.ok(opcodes.includes(0x15)); // MOD
+  assert.ok(opcodes.includes(0x17)); // HOST_VOXEL_SET
+  assert.ok(opcodes.includes(0x18)); // HOST_VOXEL_GET
+});

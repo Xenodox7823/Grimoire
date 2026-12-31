@@ -32,6 +32,8 @@ pub struct EngineHost {
     pub pressed_keys: Vec<u32>,
     pub draws: Vec<DrawCmd>,
     pub tick_count: u64,
+    pub voxel_edits: u64,
+    pub last_voxel_id: i64,
 }
 
 pub fn new_host() -> EngineHost {
@@ -41,6 +43,8 @@ pub fn new_host() -> EngineHost {
         pressed_keys: [],
         draws: [],
         tick_count: 0,
+        voxel_edits: 0,
+        last_voxel_id: 0,
     }
 }
 
@@ -104,4 +108,13 @@ pub fn record_rect(mut h: EngineHost) {
 
 pub fn record_circle(mut h: EngineHost) {
     h.draws.push(.Circle)
+}
+
+pub fn record_voxel_set(mut h: EngineHost, block_id: i64) {
+    h.voxel_edits += 1
+    h.last_voxel_id = block_id
+}
+
+pub fn read_last_voxel_id(h: EngineHost) -> i64 {
+    h.last_voxel_id
 }

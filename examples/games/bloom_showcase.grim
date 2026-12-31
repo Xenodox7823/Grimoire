@@ -1,0 +1,38 @@
+// BLOOM SHOWCASE — Live GPU post-process bloom + vignette shader demo
+// powered by `loadBloomShader()` and `RenderTexture2D`.
+
+window(1280, 720, "GRIMOIRE BLOOM SHOWCASE")
+makeResizable()
+setTargetFPS(60)
+CLEAR("BLACK")
+
+let stage = loadRenderTexture(1280, 720)
+let bloomShader = loadBloomShader()
+mut t: float = 0.0
+
+t += getDeltaTime()
+
+beginTextureMode(stage)
+drawGradientV(0.0, 0.0, 1280.0, 720.0, ColorHex("#050614"), ColorHex("#1A0A2E"))
+beginBlendMode(1)
+let cx: float = 640.0
+let cy: float = 360.0
+drawRing(cx, cy, 130.0 + sin(t * 2.0) * 18.0, 146.0 + sin(t * 2.0) * 18.0, 0.0, 360.0, ColorHex("#44F0FF"))
+drawRing(cx, cy, 92.0 + cos(t * 2.6) * 12.0, 106.0 + cos(t * 2.6) * 12.0, t * 80.0, t * 80.0 + 240.0, ColorHex("#FF5E8E"))
+DRAW_CIRCLE(cx + cos(t * 1.6) * 180.0, cy + sin(t * 1.6) * 120.0, 26.0, ColorHex("#FFE26E"))
+DRAW_CIRCLE(cx - cos(t * 1.9) * 210.0, cy + sin(t * 2.2) * 140.0, 20.0, ColorHex("#6CF2FF"))
+endBlendMode()
+drawText("GRIMOIRE BLOOM SHADER", 405, 58, 36, ColorHex("#FFFFFF"))
+drawFPS(20, 20)
+endTextureMode()
+
+beginShaderMode(bloomShader)
+drawTexturePro(
+  stage.texture,
+  Rectangle(0.0, 0.0, 1280.0, -720.0),
+  Rectangle(0.0, 0.0, screenWidth() as float, screenHeight() as float),
+  Vector2(0.0, 0.0),
+  0.0,
+  Color(255, 255, 255, 255)
+)
+endShaderMode()

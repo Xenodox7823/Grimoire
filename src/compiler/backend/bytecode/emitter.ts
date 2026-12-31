@@ -38,6 +38,12 @@ export const enum VmOpcode {
   HOST_KEY_DOWN = 0x0f,
   HOST_SPAWN = 0x10,
   POP = 0x11,
+  CALL = 0x12,
+  RET = 0x13,
+  MOD = 0x15,
+  NEG = 0x16,
+  HOST_VOXEL_SET = 0x17,
+  HOST_VOXEL_GET = 0x18,
   HALT = 0xff,
 }
 
@@ -187,6 +193,9 @@ export class BytecodeEmitter {
         case OperatorTokenKind.SLASH:
           this.instructions.push({ opcode: VmOpcode.DIV, operand: 0 });
           return;
+        case OperatorTokenKind.MODULO:
+          this.instructions.push({ opcode: VmOpcode.MOD, operand: 0 });
+          return;
         case OperatorTokenKind.EQUAL_EQUAL:
           this.instructions.push({ opcode: VmOpcode.CMP_EQ, operand: 0 });
           return;
@@ -222,6 +231,15 @@ export class BytecodeEmitter {
       }
       if (name === "spawnVm") {
         this.instructions.push({ opcode: VmOpcode.HOST_SPAWN, operand: 0 });
+        return;
+      }
+      if (name === "voxelSetVm") {
+        this.instructions.push({ opcode: VmOpcode.HOST_VOXEL_SET, operand: 0 });
+        this.instructions.push({ opcode: VmOpcode.PUSH_INT, operand: 0 });
+        return;
+      }
+      if (name === "voxelGetVm") {
+        this.instructions.push({ opcode: VmOpcode.HOST_VOXEL_GET, operand: 0 });
         return;
       }
     }
