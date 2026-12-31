@@ -24,8 +24,10 @@ import {
 import {
   ActionDeclStmt,
   BlockStmt,
+  BreakStmt,
   ClearStmt,
   ComponentDeclStmt,
+  ContinueStmt,
   DestroyStmt,
   DrawCircleStmt,
   DrawRectStmt,
@@ -96,6 +98,7 @@ import {
   isNumericType,
   isNullType,
   isPrefabType,
+  isQueryBundleStructType,
   isQueryType,
   isSameType,
   isStringType,
@@ -106,67 +109,17 @@ import {
   type GrimoireType,
   type SymbolInfo,
 } from "./types";
+import {
+  AnalyzedProgram,
+  type AnalyzeOptions,
+  type CallableContext,
+  type ModuleBinding,
+} from "./analyzer-base";
+import { ExpressionAnalyzer } from "./analyzer-expressions";
 
-interface CallableContext {
-  readonly kind: "action" | "tick";
-  readonly functionType: FunctionType;
-  readonly returns: GrimoireType[];
-  readonly isAsync: boolean;
-}
+export { AnalyzedProgram, type AnalyzeOptions } from "./analyzer-base";
 
-export interface AnalyzeOptions {
-  readonly moduleGraph?: ModuleGraph | undefined;
-}
-
-interface ModuleBinding {
-  readonly path: string;
-  readonly scope: Environment<SymbolInfo>;
-  readonly exports: Map<string, SymbolInfo>;
-}
-
-export class AnalyzedProgram {
-  constructor(
-    public readonly program: Program,
-    public readonly diagnostics: readonly Diagnostic[],
-    private readonly nodeTypes: ReadonlyMap<object, GrimoireType>,
-    private readonly nodeSymbols: ReadonlyMap<object, SymbolInfo>,
-    public readonly namedTypes: ReadonlyMap<string, NamedType>,
-    private readonly nodeSourcePaths: ReadonlyMap<object, string>,
-  ) {}
-
-  public hasErrors(): boolean {
-    return this.diagnostics.some((diagnostic) => diagnostic.severity === "error");
-  }
-
-  public getType(node: object): GrimoireType | undefined {
-    return this.nodeTypes.get(node);
-  }
-
-  public getSymbol(node: object): SymbolInfo | undefined {
-    return this.nodeSymbols.get(node);
-  }
-
-  public getSourcePath(node: object): string | undefined {
-    return this.nodeSourcePaths.get(node);
-  }
-}
-
-export class SemanticAnalyzer {
-  private diagnostics = new DiagnosticBag();
-  private nodeTypes = new Map<object, GrimoireType>();
-  private nodeSymbols = new Map<object, SymbolInfo>();
-  private namedTypes = new Map<string, NamedType>();
-  private nativeTypes = new Map<string, NamedType>();
-  private declaredTopLevelSymbols = new Map<string, SymbolInfo>();
-  private globalScope = new Environment<SymbolInfo>();
-  private callableStack: CallableContext[] = [];
-  private typeParameterScopes: Map<string, TypeParameterType>[] = [];
-  private namedTypeInstantiations = new Map<string, NamedType>();
-  private moduleGraph: ModuleGraph | undefined = undefined;
-  private moduleBindings = new Map<string, ModuleBinding>();
-  private fallbackModulePath = "<main>";
-  private currentSourcePath: string | undefined = undefined;
-
+export class SemanticAnalyzer extends ExpressionAnalyzer {
   public analyze(program: Program, options: AnalyzeOptions = {}): AnalyzedProgram {
     this.reset(options.moduleGraph);
     this.initializeModules(program);
@@ -236,6 +189,7 @@ export class SemanticAnalyzer {
     this.declaredTopLevelSymbols = new Map<string, SymbolInfo>();
     this.globalScope = new Environment<SymbolInfo>();
     this.callableStack = [];
+    this.loopDepth = 0;
     this.typeParameterScopes = [];
     this.namedTypeInstantiations = new Map<string, NamedType>();
     this.moduleGraph = moduleGraph;
@@ -244,6 +198,22 @@ export class SemanticAnalyzer {
 
     for (const [name, type] of BUILTIN_NATIVE_TYPES.entries()) {
       this.nativeTypes.set(name, type);
+    }
+
+    this.defineBuiltinEnumValues(this.globalScope);
+  }
+
+  private defineBuiltinEnumValues(scope: Environment<SymbolInfo>): void {
+    for (const [name, type] of BUILTIN_NATIVE_TYPES.entries()) {
+      if (type.kind === "enum") {
+        scope.define(name, {
+          name,
+          kind: "enum",
+          type,
+          mutable: false,
+          declaration: type,
+        });
+      }
     }
   }
 
@@ -318,6 +288,9 @@ export class SemanticAnalyzer {
         unit.path === this.moduleGraph.rootPath
           ? this.globalScope
           : new Environment<SymbolInfo>();
+      if (scope !== this.globalScope) {
+        this.defineBuiltinEnumValues(scope);
+      }
       this.moduleBindings.set(unit.path, {
         path: unit.path,
         scope,
@@ -329,9 +302,16 @@ export class SemanticAnalyzer {
       const modulePath = this.modulePathForNode(statement);
 
       if (!this.moduleBindings.has(modulePath)) {
+        const scope =
+          modulePath === this.fallbackModulePath
+            ? this.globalScope
+            : new Environment<SymbolInfo>();
+        if (scope !== this.globalScope) {
+          this.defineBuiltinEnumValues(scope);
+        }
         this.moduleBindings.set(modulePath, {
           path: modulePath,
-          scope: modulePath === this.fallbackModulePath ? this.globalScope : new Environment<SymbolInfo>(),
+          scope,
           exports: new Map<string, SymbolInfo>(),
         });
       }
@@ -1120,11 +1100,12 @@ export class SemanticAnalyzer {
           !(
             parameterType instanceof ArrayType &&
             isEntityHandleType(parameterType.elementType)
-          )
+          ) &&
+          !isQueryBundleStructType(parameterType)
         ) {
           this.report(
             parameter.name,
-            "System tick parameters must be entity handles, query handles, or entity-handle arrays so the C++ backend can iterate them.",
+            "System tick parameters must be entity handles, query handles, entity-handle arrays, or query-bundle structs so the C++ backend can iterate them.",
           );
         }
       }
@@ -1159,9 +1140,15 @@ export class SemanticAnalyzer {
       isAsync: callableType.isAsync,
     };
 
+    const previousLoopDepth = this.loopDepth;
+    this.loopDepth = 0;
     this.callableStack.push(context);
-    this.analyzeStatements(statement.body.statements, functionScope);
-    this.callableStack.pop();
+    try {
+      this.analyzeStatements(statement.body.statements, functionScope);
+    } finally {
+      this.callableStack.pop();
+      this.loopDepth = previousLoopDepth;
+    }
 
     const inferredReturnType = this.finalizeCallableReturnType(statement, context);
     callableType.returnType = inferredReturnType;
@@ -1324,7 +1311,12 @@ export class SemanticAnalyzer {
         );
       }
 
-      this.analyzeStatements(statement.body.statements, new Environment<SymbolInfo>(scope));
+      this.loopDepth += 1;
+      try {
+        this.analyzeStatements(statement.body.statements, new Environment<SymbolInfo>(scope));
+      } finally {
+        this.loopDepth -= 1;
+      }
       return;
     }
 
@@ -1337,7 +1329,12 @@ export class SemanticAnalyzer {
           statement.keyword,
           `for-in expects an array or query iterable, received '${iterableType.displayName}'.`,
         );
-        this.analyzeStatements(statement.body.statements, new Environment<SymbolInfo>(scope));
+        this.loopDepth += 1;
+        try {
+          this.analyzeStatements(statement.body.statements, new Environment<SymbolInfo>(scope));
+        } finally {
+          this.loopDepth -= 1;
+        }
         return;
       }
 
@@ -1350,7 +1347,26 @@ export class SemanticAnalyzer {
         declaration: statement,
       };
       loopScope.define(statement.iterator.lexeme, iteratorSymbol);
-      this.analyzeStatements(statement.body.statements, loopScope);
+      this.loopDepth += 1;
+      try {
+        this.analyzeStatements(statement.body.statements, loopScope);
+      } finally {
+        this.loopDepth -= 1;
+      }
+      return;
+    }
+
+    if (statement instanceof BreakStmt) {
+      if (this.loopDepth === 0) {
+        this.report(statement.keyword, "'break' can only be used inside a loop.");
+      }
+      return;
+    }
+
+    if (statement instanceof ContinueStmt) {
+      if (this.loopDepth === 0) {
+        this.report(statement.keyword, "'continue' can only be used inside a loop.");
+      }
       return;
     }
 
@@ -1664,1435 +1680,4 @@ export class SemanticAnalyzer {
     this.nodeSymbols.set(statement, symbol);
   }
 
-  private analyzeExpression(expression: Expr, scope: Environment<SymbolInfo>): GrimoireType {
-    if (expression instanceof LiteralExpr) {
-      let inferred: GrimoireType;
-
-      switch (typeof expression.value) {
-        case "number":
-          inferred = expression.token.lexeme.includes(".") ? FLOAT_TYPE : INT_TYPE;
-          break;
-        case "string":
-          inferred = STRING_TYPE;
-          break;
-        case "boolean":
-          inferred = BOOLEAN_TYPE;
-          break;
-        default:
-          inferred = expression.value === null ? NULL_TYPE : VOID_TYPE;
-      }
-
-      this.nodeTypes.set(expression, inferred);
-      return inferred;
-    }
-
-    if (expression instanceof ArrayLiteralExpr) {
-      if (expression.elements.length === 0) {
-        const type = new ArrayType(UNKNOWN_TYPE);
-        this.nodeTypes.set(expression, type);
-        return type;
-      }
-
-      const elementTypes = expression.elements.map((element) => this.analyzeExpression(element, scope));
-      let elementType = elementTypes[0] ?? UNKNOWN_TYPE;
-
-      for (const candidate of elementTypes.slice(1)) {
-        if (!isSameType(elementType, candidate)) {
-          this.report(
-            expression.closingBracket,
-            `Array elements must share the same type, received '${elementType.displayName}' and '${candidate.displayName}'.`,
-          );
-          elementType = ERROR_TYPE;
-          break;
-        }
-      }
-
-      const type = new ArrayType(elementType);
-      this.nodeTypes.set(expression, type);
-      return type;
-    }
-
-    if (expression instanceof GroupingExpr) {
-      const type = this.analyzeExpression(expression.expression, scope);
-      this.nodeTypes.set(expression, type);
-      return type;
-    }
-
-    if (expression instanceof VariableExpr) {
-      const symbol = scope.lookup(expression.name.lexeme);
-
-      if (symbol === undefined) {
-        this.report(expression.name, `Undefined symbol '${expression.name.lexeme}'.`);
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-      }
-
-      this.nodeSymbols.set(expression, symbol);
-      this.nodeTypes.set(expression, symbol.type);
-      return symbol.type;
-    }
-
-    if (expression instanceof UnaryExpr) {
-      const rightType = this.analyzeExpression(expression.right, scope);
-
-      if (expression.operator.kind === OperatorTokenKind.MINUS && !isNumericType(rightType)) {
-        this.report(
-          expression.operator,
-          `Unary '-' expects an int or float, received '${rightType.displayName}'.`,
-        );
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-      }
-
-      this.nodeTypes.set(expression, rightType);
-      return rightType;
-    }
-
-    if (expression instanceof RollExpr) {
-      const minType = this.analyzeExpression(expression.min, scope);
-      const maxType = this.analyzeExpression(expression.max, scope);
-
-      if (!isIntType(minType) || !isIntType(maxType)) {
-        this.report(expression.keyword, "ROLL(min, max) expects int arguments.");
-      }
-
-      this.nodeTypes.set(expression, INT_TYPE);
-      return INT_TYPE;
-    }
-
-    if (expression instanceof GetExpr) {
-      const objectType = this.analyzeExpression(expression.object, scope);
-      const memberOwnerType = this.resolveMemberOwnerType(objectType);
-
-      if (memberOwnerType === undefined) {
-        this.report(
-          expression.name,
-          `Only named game objects expose members, received '${objectType.displayName}'.`,
-        );
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-      }
-
-      const field = memberOwnerType.fields.get(expression.name.lexeme);
-
-      if (field !== undefined) {
-        const symbol: SymbolInfo = {
-          name: field.name,
-          kind: "field",
-          type: field.type,
-          mutable: field.mutable,
-          declaration: field.declaration,
-          owner: memberOwnerType,
-        };
-        this.nodeSymbols.set(expression, symbol);
-        this.nodeTypes.set(expression, field.type);
-        return field.type;
-      }
-
-      const callable = memberOwnerType.callables.get(expression.name.lexeme);
-
-      if (callable !== undefined) {
-        const symbol: SymbolInfo = {
-          name: callable.name,
-          kind: callable.kind,
-          type: callable.type,
-          mutable: false,
-          declaration: callable.declaration,
-          owner: memberOwnerType,
-        };
-        this.nodeSymbols.set(expression, symbol);
-        this.nodeTypes.set(expression, callable.type);
-        return callable.type;
-      }
-
-      this.report(
-        expression.name,
-        `'${memberOwnerType.displayName}' has no member named '${expression.name.lexeme}'.`,
-      );
-      this.nodeTypes.set(expression, ERROR_TYPE);
-      return ERROR_TYPE;
-    }
-
-    if (expression instanceof MemberCallExpr) {
-      return this.analyzeMemberCall(expression, scope);
-    }
-
-    if (expression instanceof IndexExpr) {
-      const calleeType = this.analyzeExpression(expression.callee, scope);
-      const indexType = this.analyzeExpression(expression.index, scope);
-      const elementType = this.vectorLikeElementType(calleeType);
-
-      if (!isIntType(indexType)) {
-        this.report(
-          expression.closingBracket,
-          `Array indices must be ints, received '${indexType.displayName}'.`,
-        );
-      }
-
-      if (elementType === undefined) {
-        this.report(
-          expression.closingBracket,
-          `Only arrays and query results can be indexed, received '${calleeType.displayName}'.`,
-        );
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-      }
-
-      this.nodeTypes.set(expression, elementType);
-      return elementType;
-    }
-
-    if (expression instanceof CastExpr) {
-      const sourceType = this.analyzeExpression(expression.expression, scope);
-      const targetType = this.resolveTypeRef(expression.targetType);
-
-      if (!isCastable(targetType, sourceType)) {
-        this.report(
-          expression.keyword,
-          `Cannot cast '${sourceType.displayName}' to '${targetType.displayName}'.`,
-        );
-      }
-
-      this.nodeTypes.set(expression, targetType);
-      return targetType;
-    }
-
-    if (expression instanceof AwaitExpr) {
-      return this.analyzeAwaitExpression(expression, scope);
-    }
-
-    if (expression instanceof SpawnExpr) {
-      const targetType = this.resolvePrefabEntityType(expression.entityType);
-
-      if (targetType === undefined || targetType.kind !== "entity") {
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-      }
-
-      if (expression.args.length > 0) {
-        for (const argument of expression.args) {
-          this.analyzeExpression(argument, scope);
-        }
-
-        this.report(
-          expression.keyword,
-          "SPAWN does not accept constructor arguments yet. Use field defaults and component defaults.",
-        );
-      }
-
-      const handleType = new EntityHandleType(targetType);
-      this.nodeTypes.set(expression, handleType);
-      return handleType;
-    }
-
-    if (expression instanceof StructInitExpr) {
-      const structType = this.resolveVisibleNamedType(expression.structName.lexeme);
-
-      if (structType === undefined || structType.kind !== "struct") {
-        this.report(
-          expression.structName,
-          `'${expression.structName.lexeme}' is not a declared struct type.`,
-        );
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-      }
-
-      if (structType.typeParameters.length > 0) {
-        this.report(
-          expression.structName,
-          `Generic struct '${structType.name}' requires explicit type arguments and is not yet supported in brace initializers.`,
-        );
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-      }
-
-      const seenProperties = new Set<string>();
-
-      for (const property of expression.properties) {
-        if (seenProperties.has(property.name.lexeme)) {
-          this.report(property.name, `Duplicate struct property '${property.name.lexeme}'.`);
-          continue;
-        }
-
-        seenProperties.add(property.name.lexeme);
-        const field = structType.fields.get(property.name.lexeme);
-
-        if (field === undefined) {
-          this.report(
-            property.name,
-            `'${structType.displayName}' has no field named '${property.name.lexeme}'.`,
-          );
-          continue;
-        }
-
-        const valueType = this.analyzeExpression(property.value, scope);
-
-        if (!isAssignable(field.type, valueType)) {
-          this.report(
-            property.name,
-            `Cannot assign '${valueType.displayName}' to '${field.type.displayName}'.`,
-          );
-        }
-      }
-
-      this.nodeTypes.set(expression, structType);
-      return structType;
-    }
-
-    if (expression instanceof CallExpr) {
-      if (expression.typeArguments.length > 0) {
-        return this.analyzeTypeConstructorCall(expression, scope) ?? ERROR_TYPE;
-      }
-
-      if (expression.callee instanceof VariableExpr) {
-        const intrinsicType = this.analyzeCompilerIntrinsicCall(expression, scope);
-
-        if (intrinsicType !== undefined) {
-          return intrinsicType;
-        }
-
-        const nativeBindings = getNativeBindings(expression.callee.name.lexeme);
-
-        if (nativeBindings.length > 0) {
-          return this.analyzeNativeCall(expression, scope, nativeBindings);
-        }
-
-        const constructorType = this.analyzeTypeConstructorCall(expression, scope);
-
-        if (constructorType !== undefined) {
-          return constructorType;
-        }
-      }
-
-      const calleeType = this.analyzeExpression(expression.callee, scope);
-
-      if (!isFunctionType(calleeType)) {
-        this.report(
-          expression.closingParen,
-          `Only callable actions can be invoked, received '${calleeType.displayName}'.`,
-        );
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-      }
-
-      this.validateCallArguments(
-        expression.closingParen,
-        expression.args,
-        calleeType.parameters,
-        scope,
-      );
-      const callType = calleeType.isAsync ? new TaskType(calleeType.returnType) : calleeType.returnType;
-      this.nodeTypes.set(expression, callType);
-      return callType;
-    }
-
-    if (expression instanceof AssignmentExpr) {
-      return this.analyzeAssignmentExpression(expression, scope);
-    }
-
-    if (expression instanceof BinaryExpr) {
-      const leftType = this.analyzeExpression(expression.left, scope);
-      const rightType = this.analyzeExpression(expression.right, scope);
-      const resultType = this.resolveBinaryType(leftType, rightType, expression.operator);
-      this.nodeTypes.set(expression, resultType);
-      return resultType;
-    }
-
-    this.nodeTypes.set(expression, ERROR_TYPE);
-    return ERROR_TYPE;
-  }
-
-  private analyzeCompilerIntrinsicCall(
-    expression: CallExpr,
-    scope: Environment<SymbolInfo>,
-  ): GrimoireType | undefined {
-    if (!(expression.callee instanceof VariableExpr)) {
-      return undefined;
-    }
-
-    const calleeName = expression.callee.name.lexeme;
-
-    if (calleeName === "wait") {
-      expression.args.forEach((argument) => this.analyzeExpression(argument, scope));
-      this.report(
-        expression.closingParen,
-        "'wait' can only be used as 'await wait(seconds)' inside an async fn.",
-      );
-      this.nodeTypes.set(expression, ERROR_TYPE);
-      return ERROR_TYPE;
-    }
-
-    if (calleeName !== "instantiate" && calleeName !== "clone") {
-      return undefined;
-    }
-
-    if (expression.args.length !== 1) {
-      this.report(
-        expression.closingParen,
-        `'${calleeName}' expects exactly one prefab argument.`,
-      );
-      this.nodeTypes.set(expression, ERROR_TYPE);
-      return ERROR_TYPE;
-    }
-
-    const prefabType = this.analyzeExpression(expression.args[0] ?? expression.callee, scope);
-
-    if (!isPrefabType(prefabType)) {
-      this.report(
-        expression.closingParen,
-        `'${calleeName}' expects a prefab value, received '${prefabType.displayName}'.`,
-      );
-      this.nodeTypes.set(expression, ERROR_TYPE);
-      return ERROR_TYPE;
-    }
-
-    const handleType = new EntityHandleType(prefabType.entityType);
-    this.nodeTypes.set(expression, handleType);
-    return handleType;
-  }
-
-  private analyzeAwaitExpression(
-    expression: AwaitExpr,
-    scope: Environment<SymbolInfo>,
-  ): GrimoireType {
-    const callableContext = this.callableStack[this.callableStack.length - 1];
-
-    if (callableContext === undefined || !callableContext.isAsync) {
-      this.report(expression.keyword, "'await' can only be used inside an async fn.");
-    }
-
-    if (
-      expression.expression instanceof CallExpr &&
-      expression.expression.callee instanceof VariableExpr &&
-      expression.expression.callee.name.lexeme === "wait"
-    ) {
-      const waitCall = expression.expression;
-
-      if (waitCall.args.length !== 1) {
-        this.report(waitCall.closingParen, "'wait' expects exactly one seconds argument.");
-      }
-
-      const secondsType =
-        waitCall.args[0] === undefined
-          ? ERROR_TYPE
-          : this.analyzeExpression(waitCall.args[0], scope);
-
-      if (!isFloatType(secondsType) && !isIntType(secondsType)) {
-        this.report(waitCall.closingParen, "'wait' expects an int or float seconds argument.");
-      }
-
-      this.nodeTypes.set(waitCall, new TaskType(VOID_TYPE));
-      this.nodeTypes.set(expression, VOID_TYPE);
-      return VOID_TYPE;
-    }
-
-    const awaitedType = this.analyzeExpression(expression.expression, scope);
-
-    if (!isTaskType(awaitedType)) {
-      this.report(
-        expression.keyword,
-        `await expects an async task or wait(seconds), received '${awaitedType.displayName}'.`,
-      );
-      this.nodeTypes.set(expression, ERROR_TYPE);
-      return ERROR_TYPE;
-    }
-
-    this.nodeTypes.set(expression, awaitedType.resultType);
-    return awaitedType.resultType;
-  }
-
-  private analyzeTypeConstructorCall(
-    expression: CallExpr,
-    scope: Environment<SymbolInfo>,
-  ): GrimoireType | undefined {
-    if (!(expression.callee instanceof VariableExpr)) {
-      return undefined;
-    }
-
-    const symbol = scope.lookup(expression.callee.name.lexeme) ?? this.globalScope.lookup(expression.callee.name.lexeme);
-    const namedType = symbol?.type instanceof NamedType ? symbol.type : undefined;
-
-    if (namedType === undefined) {
-      if (expression.typeArguments.length > 0) {
-        this.report(
-          expression.closingParen,
-          `'${expression.callee.name.lexeme}' is not a generic type constructor.`,
-        );
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-      }
-
-      return undefined;
-    }
-
-    if (namedType.kind !== "struct" && namedType.kind !== "entity") {
-      if (expression.typeArguments.length > 0) {
-        this.report(
-          expression.closingParen,
-          `'${namedType.displayName}' cannot be constructed with type arguments.`,
-        );
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-      }
-
-      return undefined;
-    }
-
-    if (expression.args.length !== 0) {
-      expression.args.forEach((argument) => this.analyzeExpression(argument, scope));
-      this.report(
-        expression.closingParen,
-        "Type constructors currently do not accept positional arguments. Use field initializers instead.",
-      );
-    }
-
-    const targetType = this.resolveTypeRef(
-      new TypeRef(expression.callee.name, expression.typeArguments),
-    );
-    const valueType =
-      targetType instanceof EntityHandleType ? targetType.entityType : targetType;
-
-    if (!(valueType instanceof NamedType)) {
-      this.nodeTypes.set(expression, ERROR_TYPE);
-      return ERROR_TYPE;
-    }
-
-    if (symbol === undefined) {
-      this.nodeTypes.set(expression, ERROR_TYPE);
-      return ERROR_TYPE;
-    }
-
-    this.nodeSymbols.set(expression.callee, symbol);
-    this.nodeTypes.set(expression.callee, symbol.type);
-    this.nodeTypes.set(expression, valueType);
-    return valueType;
-  }
-
-  private analyzeMemberCall(
-    expression: MemberCallExpr,
-    scope: Environment<SymbolInfo>,
-  ): GrimoireType {
-    const objectType = this.analyzeExpression(expression.object, scope);
-
-    if (isArrayType(objectType) || isQueryType(objectType)) {
-      return this.analyzeArrayMemberCall(expression, scope, objectType);
-    }
-
-    const memberOwnerType = this.resolveMemberOwnerType(objectType);
-
-    if (memberOwnerType === undefined) {
-      this.report(
-        expression.name,
-        `Only arrays and named game objects expose methods, received '${objectType.displayName}'.`,
-      );
-      this.nodeTypes.set(expression, ERROR_TYPE);
-      return ERROR_TYPE;
-    }
-
-    const callable = memberOwnerType.callables.get(expression.name.lexeme);
-
-    if (callable === undefined) {
-      this.report(
-        expression.name,
-        `'${memberOwnerType.displayName}' has no method named '${expression.name.lexeme}'.`,
-      );
-      this.nodeTypes.set(expression, ERROR_TYPE);
-      return ERROR_TYPE;
-    }
-
-    this.validateCallArguments(
-      expression.closingParen,
-      expression.args,
-      callable.type.parameters,
-      scope,
-    );
-
-    const symbol: SymbolInfo = {
-      name: callable.name,
-      kind: callable.kind,
-      type: callable.type,
-      mutable: false,
-      declaration: callable.declaration,
-      owner: memberOwnerType,
-    };
-
-    this.nodeSymbols.set(expression, symbol);
-    const callType = callable.type.isAsync
-      ? new TaskType(callable.type.returnType)
-      : callable.type.returnType;
-    this.nodeTypes.set(expression, callType);
-    return callType;
-  }
-
-  private resolveMemberOwnerType(type: GrimoireType): NamedType | undefined {
-    if (isEntityHandleType(type)) {
-      return type.entityType;
-    }
-
-    return type instanceof NamedType ? type : undefined;
-  }
-
-  private vectorLikeElementType(type: GrimoireType): GrimoireType | undefined {
-    if (type instanceof ArrayType) {
-      return type.elementType;
-    }
-
-    if (type instanceof QueryType) {
-      return new EntityHandleType(type.entityType);
-    }
-
-    return undefined;
-  }
-
-  private analyzeArrayMemberCall(
-    expression: MemberCallExpr,
-    scope: Environment<SymbolInfo>,
-    arrayType: ArrayType | QueryType,
-  ): GrimoireType {
-    const elementType =
-      arrayType instanceof ArrayType
-        ? arrayType.elementType
-        : new EntityHandleType(arrayType.entityType);
-
-    switch (expression.name.lexeme) {
-      case "push": {
-        if (expression.args.length !== 1) {
-          this.report(expression.closingParen, "Array method 'push' expects exactly 1 argument.");
-        }
-
-        const valueType =
-          expression.args[0] === undefined
-            ? ERROR_TYPE
-            : this.analyzeExpression(expression.args[0], scope);
-
-        if (!isAssignable(elementType, valueType)) {
-          this.report(
-            expression.closingParen,
-            `Array method 'push' expects '${elementType.displayName}' but received '${valueType.displayName}'.`,
-          );
-        }
-
-        this.ensureMutableReceiver(expression.object, scope, expression.name);
-        this.nodeTypes.set(expression, VOID_TYPE);
-        return VOID_TYPE;
-      }
-      case "pop":
-      case "clear":
-        if (expression.args.length !== 0) {
-          this.report(
-            expression.closingParen,
-            `Array method '${expression.name.lexeme}' does not accept arguments.`,
-          );
-        }
-
-        this.ensureMutableReceiver(expression.object, scope, expression.name);
-        this.nodeTypes.set(expression, VOID_TYPE);
-        return VOID_TYPE;
-      case "length":
-        if (expression.args.length !== 0) {
-          this.report(expression.closingParen, "Array method 'length' does not accept arguments.");
-        }
-
-        this.nodeTypes.set(expression, INT_TYPE);
-        return INT_TYPE;
-      default:
-        this.report(
-          expression.name,
-          `Unknown array method '${expression.name.lexeme}'. Supported methods are push, pop, clear, and length.`,
-        );
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-    }
-  }
-
-  private analyzeAssignmentExpression(
-    expression: AssignmentExpr,
-    scope: Environment<SymbolInfo>,
-  ): GrimoireType {
-    const valueType = this.analyzeExpression(expression.value, scope);
-
-    if (expression.target instanceof VariableExpr) {
-      const symbol = scope.lookup(expression.target.name.lexeme);
-
-      if (symbol === undefined) {
-        this.report(expression.target.name, `Undefined symbol '${expression.target.name.lexeme}'.`);
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-      }
-
-      if (!symbol.mutable) {
-        this.report(expression.target.name, `'${symbol.name}' is immutable.`);
-      }
-
-      const resultType = this.applyAssignmentOperator(
-        expression.operator,
-        symbol.type,
-        valueType,
-      );
-      this.nodeSymbols.set(expression.target, symbol);
-      this.nodeTypes.set(expression, resultType);
-      return resultType;
-    }
-
-    if (expression.target instanceof IndexExpr) {
-      const arrayType = this.analyzeExpression(expression.target.callee, scope);
-      const indexType = this.analyzeExpression(expression.target.index, scope);
-      const elementType = this.vectorLikeElementType(arrayType);
-
-      if (!isIntType(indexType)) {
-        this.report(
-          expression.operator,
-          `Array indices must be ints, received '${indexType.displayName}'.`,
-        );
-      }
-
-      if (elementType === undefined) {
-        this.report(expression.operator, "Only array and query elements can be assigned through indexing.");
-        this.nodeTypes.set(expression, ERROR_TYPE);
-        return ERROR_TYPE;
-      }
-
-      const resultType = this.applyAssignmentOperator(
-        expression.operator,
-        elementType,
-        valueType,
-      );
-      this.nodeTypes.set(expression, resultType);
-      return resultType;
-    }
-
-    const objectType = this.analyzeExpression(expression.target.object, scope);
-    const memberOwnerType = this.resolveMemberOwnerType(objectType);
-
-    if (memberOwnerType === undefined) {
-      this.report(expression.operator, "Only entity/component/system/resource fields can be assigned.");
-      this.nodeTypes.set(expression, ERROR_TYPE);
-      return ERROR_TYPE;
-    }
-
-    const field = memberOwnerType.fields.get(expression.target.name.lexeme);
-
-    if (field === undefined) {
-      this.report(
-        expression.target.name,
-        `'${memberOwnerType.displayName}' has no mutable field '${expression.target.name.lexeme}'.`,
-      );
-      this.nodeTypes.set(expression, ERROR_TYPE);
-      return ERROR_TYPE;
-    }
-
-    if (!field.mutable) {
-      this.report(expression.target.name, `'${field.name}' is immutable.`);
-    }
-
-    const resultType = this.applyAssignmentOperator(expression.operator, field.type, valueType);
-    this.nodeTypes.set(expression, resultType);
-    return resultType;
-  }
-
-  private applyAssignmentOperator(
-    operator: Token,
-    targetType: GrimoireType,
-    valueType: GrimoireType,
-  ): GrimoireType {
-    if (operator.kind === OperatorTokenKind.ASSIGN) {
-      if (!isAssignable(targetType, valueType)) {
-        this.report(
-          operator,
-          `Cannot assign '${valueType.displayName}' to '${targetType.displayName}'.`,
-        );
-      }
-
-      return targetType;
-    }
-
-    const binaryOperator = this.compoundToBinaryOperator(operator.kind as OperatorTokenKind);
-    const resultType = this.resolveBinaryType(targetType, valueType, {
-      ...operator,
-      kind: binaryOperator,
-    });
-
-    if (!isAssignable(targetType, resultType)) {
-      this.report(
-        operator,
-        `Result of '${operator.lexeme}' is '${resultType.displayName}', which cannot be assigned to '${targetType.displayName}'.`,
-      );
-    }
-
-    return targetType;
-  }
-
-  private compoundToBinaryOperator(kind: OperatorTokenKind): OperatorTokenKind {
-    switch (kind) {
-      case OperatorTokenKind.PLUS_EQUAL:
-        return OperatorTokenKind.PLUS;
-      case OperatorTokenKind.MINUS_EQUAL:
-        return OperatorTokenKind.MINUS;
-      case OperatorTokenKind.STAR_EQUAL:
-        return OperatorTokenKind.STAR;
-      case OperatorTokenKind.SLASH_EQUAL:
-        return OperatorTokenKind.SLASH;
-      default:
-        return kind;
-    }
-  }
-
-  private resolveBinaryType(
-    leftType: GrimoireType,
-    rightType: GrimoireType,
-    operator: Token,
-  ): GrimoireType {
-    switch (operator.kind) {
-      case OperatorTokenKind.PLUS:
-        if (isStringType(leftType) && isStringType(rightType)) {
-          return STRING_TYPE;
-        }
-
-        if (isNumericType(leftType) && isNumericType(rightType) && isSameType(leftType, rightType)) {
-          return leftType;
-        }
-
-        this.report(
-          operator,
-          `Operator '+' expects strings or matching numeric types, received '${leftType.displayName}' and '${rightType.displayName}'.`,
-        );
-        return ERROR_TYPE;
-      case OperatorTokenKind.MINUS:
-      case OperatorTokenKind.STAR:
-      case OperatorTokenKind.SLASH:
-        if (isNumericType(leftType) && isNumericType(rightType) && isSameType(leftType, rightType)) {
-          return leftType;
-        }
-
-        this.report(
-          operator,
-          `Operator '${operator.lexeme}' expects matching int or float operands.`,
-        );
-        return ERROR_TYPE;
-      case OperatorTokenKind.MODULO:
-        if (isIntType(leftType) && isIntType(rightType)) {
-          return INT_TYPE;
-        }
-
-        this.report(operator, "Operator '%' expects int operands.");
-        return ERROR_TYPE;
-      case OperatorTokenKind.GREATER:
-      case OperatorTokenKind.GREATER_EQUAL:
-      case OperatorTokenKind.LESS:
-      case OperatorTokenKind.LESS_EQUAL:
-        if (isNumericType(leftType) && isNumericType(rightType) && isSameType(leftType, rightType)) {
-          return BOOLEAN_TYPE;
-        }
-
-        this.report(
-          operator,
-          `Comparison '${operator.lexeme}' expects matching int or float operands.`,
-        );
-        return ERROR_TYPE;
-      case OperatorTokenKind.EQUAL_EQUAL:
-      case OperatorTokenKind.BANG_EQUAL:
-        if (
-          (isAssignable(leftType, rightType) && isAssignable(rightType, leftType)) ||
-          this.canCompareNullableEquality(leftType, rightType)
-        ) {
-          return BOOLEAN_TYPE;
-        }
-
-        this.report(
-          operator,
-          `Cannot compare '${leftType.displayName}' with '${rightType.displayName}'.`,
-        );
-        return ERROR_TYPE;
-      case OperatorTokenKind.AND_AND:
-      case OperatorTokenKind.OR_OR:
-        if (isBooleanType(leftType) && isBooleanType(rightType)) {
-          return BOOLEAN_TYPE;
-        }
-
-        this.report(
-          operator,
-          `Logical operator '${operator.lexeme}' expects boolean operands.`,
-        );
-        return ERROR_TYPE;
-      default:
-        return ERROR_TYPE;
-    }
-  }
-
-  private validateCallArguments(
-    closingToken: Token,
-    args: readonly Expr[],
-    parameterTypes: readonly GrimoireType[],
-    scope: Environment<SymbolInfo>,
-  ): void {
-    if (parameterTypes.length !== args.length) {
-      this.report(
-        closingToken,
-        `Expected ${parameterTypes.length} arguments but received ${args.length}.`,
-      );
-    }
-
-    args.forEach((arg, index) => {
-      const argumentType = this.analyzeExpression(arg, scope);
-      const parameterType = parameterTypes[index];
-
-      if (parameterType !== undefined && !isAssignable(parameterType, argumentType)) {
-        this.report(
-          closingToken,
-          `Argument ${index + 1} expects '${parameterType.displayName}' but received '${argumentType.displayName}'.`,
-        );
-      }
-    });
-  }
-
-  private ensureMutableReceiver(
-    receiver: Expr,
-    scope: Environment<SymbolInfo>,
-    token: Token,
-  ): void {
-    if (receiver instanceof VariableExpr) {
-      const symbol = scope.lookup(receiver.name.lexeme);
-
-      if (symbol !== undefined && !symbol.mutable) {
-        this.report(token, `'${symbol.name}' is immutable.`);
-      }
-
-      return;
-    }
-
-    if (receiver instanceof GetExpr) {
-      const objectType = this.analyzeExpression(receiver.object, scope);
-      const memberOwnerType = this.resolveMemberOwnerType(objectType);
-
-      if (memberOwnerType !== undefined) {
-        const field = memberOwnerType.fields.get(receiver.name.lexeme);
-
-        if (field !== undefined && !field.mutable) {
-          this.report(token, `'${field.name}' is immutable.`);
-        }
-      }
-
-      return;
-    }
-
-    this.report(token, "This array method requires a mutable array variable or field.");
-  }
-
-  private analyzeNativeCall(
-    expression: CallExpr,
-    scope: Environment<SymbolInfo>,
-    bindings: readonly NativeBindingHandler[],
-  ): GrimoireType {
-    const argumentTypes = expression.args.map((arg) => this.analyzeExpression(arg, scope));
-    const calleeName =
-      expression.callee instanceof VariableExpr ? expression.callee.name.lexeme : "native";
-    const binding = resolveNativeBinding(calleeName, argumentTypes) ?? bindings[0];
-
-    if (binding === undefined) {
-      this.report(
-        expression.closingParen,
-        `Unknown native overload for '${calleeName}'.`,
-      );
-      this.nodeTypes.set(expression, ERROR_TYPE);
-      return ERROR_TYPE;
-    }
-
-    const calleeType = new FunctionType(
-      calleeName,
-      binding.parameterTypes,
-      binding.returnType,
-    );
-    this.nodeTypes.set(expression.callee, calleeType);
-
-    if (binding.parameterTypes.length !== expression.args.length) {
-      this.report(
-        expression.closingParen,
-        `Expected ${binding.parameterTypes.length} arguments but received ${expression.args.length}.`,
-      );
-    }
-
-    argumentTypes.forEach((argumentType, index) => {
-      const arg = expression.args[index];
-      const parameterType = binding.parameterTypes[index];
-
-      if (parameterType !== undefined && !isAssignable(parameterType, argumentType)) {
-        this.report(
-          expression.closingParen,
-          `Argument ${index + 1} expects '${parameterType.displayName}' but received '${argumentType.displayName}'.`,
-        );
-      }
-
-      if (
-        (binding.literalArgumentIndexes?.includes(index) ?? false) &&
-        !(arg instanceof LiteralExpr && typeof arg.value === "string")
-      ) {
-        this.report(
-          expression.closingParen,
-          `Native function '${calleeName}' currently requires string literal arguments.`,
-        );
-      }
-    });
-
-    this.nodeTypes.set(expression, binding.returnType);
-    return binding.returnType;
-  }
-
-  private canCompareNullableEquality(leftType: GrimoireType, rightType: GrimoireType): boolean {
-    return (
-      (leftType instanceof NullableType && (rightType === NULL_TYPE || isAssignable(leftType, rightType))) ||
-      (rightType instanceof NullableType && (leftType === NULL_TYPE || isAssignable(rightType, leftType)))
-    );
-  }
-
-  private resolveParameterTypeRef(
-    typeRef: TypeRef,
-    owner: NamedType | undefined,
-    callableKind: "action" | "tick",
-  ): GrimoireType {
-    const resolved = this.resolveTypeRef(typeRef);
-
-    if (
-      callableKind === "tick" &&
-      owner?.kind === "system" &&
-      (
-        resolved instanceof QueryType ||
-        (resolved instanceof ArrayType && isEntityHandleType(resolved.elementType))
-      )
-    ) {
-      return resolved;
-    }
-
-    return resolved;
-  }
-
-  private resolveVisibleNamedType(name: string): NamedType | undefined {
-    const symbol = this.globalScope.lookup(name);
-
-    if (symbol?.type instanceof NamedType) {
-      return symbol.type;
-    }
-
-    return undefined;
-  }
-
-  private lookupTypeParameter(name: string): TypeParameterType | undefined {
-    for (let index = this.typeParameterScopes.length - 1; index >= 0; index -= 1) {
-      const scope = this.typeParameterScopes[index];
-      const parameter = scope?.get(name);
-
-      if (parameter !== undefined) {
-        return parameter;
-      }
-    }
-
-    return undefined;
-  }
-
-  private resolveTypeRef(typeRef: TypeRef): GrimoireType {
-    const specialType = this.resolveSpecialTypeRef(typeRef);
-
-    if (specialType !== undefined) {
-      return specialType;
-    }
-
-    const typeParameter = this.lookupTypeParameter(typeRef.name.lexeme);
-
-    if (typeParameter !== undefined) {
-      if (typeRef.typeArguments.length > 0) {
-        this.report(
-          typeRef.name,
-          `Type parameter '${typeRef.name.lexeme}' does not accept type arguments.`,
-        );
-        return ERROR_TYPE;
-      }
-
-      return this.wrapNullableType(this.wrapArrayType(typeParameter, typeRef.arrayDepth), typeRef);
-    }
-
-    const builtin = resolveBuiltinTypeName(typeRef.name.lexeme);
-
-    if (builtin !== undefined) {
-      if (typeRef.typeArguments.length > 0) {
-        this.report(typeRef.name, `Builtin type '${typeRef.name.lexeme}' does not accept type arguments.`);
-        return ERROR_TYPE;
-      }
-
-      return this.wrapNullableType(this.wrapArrayType(builtin, typeRef.arrayDepth), typeRef);
-    }
-
-    const namedType =
-      this.resolveVisibleNamedType(typeRef.name.lexeme) ??
-      this.nativeTypes.get(typeRef.name.lexeme);
-
-    if (namedType !== undefined) {
-      if (namedType.typeParameters.length === 0 && typeRef.typeArguments.length > 0) {
-        this.report(typeRef.name, `Type '${typeRef.name.lexeme}' does not accept type arguments.`);
-        return ERROR_TYPE;
-      }
-
-      if (namedType.typeParameters.length > 0 && typeRef.typeArguments.length !== namedType.typeParameters.length) {
-        this.report(
-          typeRef.name,
-          `Type '${typeRef.name.lexeme}' expects ${namedType.typeParameters.length} type arguments but received ${typeRef.typeArguments.length}.`,
-        );
-        return ERROR_TYPE;
-      }
-
-      const resolvedNamedType =
-        namedType.typeParameters.length === 0
-          ? namedType
-          : this.instantiateNamedType(
-            namedType,
-            typeRef.typeArguments.map((argument) => this.resolveTypeRef(argument)),
-          );
-      const baseType =
-        resolvedNamedType.kind === "entity"
-          ? new EntityHandleType(resolvedNamedType)
-          : resolvedNamedType;
-      return this.wrapNullableType(this.wrapArrayType(baseType, typeRef.arrayDepth), typeRef);
-    }
-
-    this.report(typeRef.name, `Unknown type '${typeRef.displayName}'.`);
-    return ERROR_TYPE;
-  }
-
-  private instantiateNamedType(
-    baseType: NamedType,
-    typeArguments: readonly GrimoireType[],
-  ): NamedType {
-    if (baseType.typeParameters.length === 0) {
-      return baseType;
-    }
-
-    const cacheKey = `${baseType.kind}:${baseType.name}<${typeArguments.map((argument) => argument.displayName).join(",")}>`;
-    const cached = this.namedTypeInstantiations.get(cacheKey);
-
-    if (cached !== undefined) {
-      return cached;
-    }
-
-    const instantiated = new NamedType(
-      baseType.kind,
-      baseType.name,
-      baseType.typeParameters,
-      typeArguments,
-      baseType.templateBase ?? baseType,
-    );
-    this.namedTypeInstantiations.set(cacheKey, instantiated);
-
-    const substitutions = new Map<string, GrimoireType>();
-    baseType.typeParameters.forEach((parameter, index) => {
-      substitutions.set(parameter, typeArguments[index] ?? ERROR_TYPE);
-    });
-
-    for (const field of baseType.fields.values()) {
-      instantiated.fields.set(field.name, {
-        ...field,
-        type: this.substituteType(field.type, substitutions),
-      });
-    }
-
-    for (const callable of baseType.callables.values()) {
-      instantiated.callables.set(callable.name, {
-        ...callable,
-        owner: instantiated,
-        type: this.substituteFunctionType(callable.type, substitutions),
-      });
-    }
-
-    return instantiated;
-  }
-
-  private substituteFunctionType(
-    type: FunctionType,
-    substitutions: ReadonlyMap<string, GrimoireType>,
-  ): FunctionType {
-    return new FunctionType(
-      type.name,
-      type.parameters.map((parameter) => this.substituteType(parameter, substitutions)),
-      this.substituteType(type.returnType, substitutions),
-      type.isAsync,
-    );
-  }
-
-  private substituteNamedType(
-    type: NamedType,
-    substitutions: ReadonlyMap<string, GrimoireType>,
-  ): NamedType {
-    if (type.typeArguments.length === 0) {
-      return type;
-    }
-
-    const baseType = type.templateBase ?? type;
-    const substitutedArguments = type.typeArguments.map((argument) =>
-      this.substituteType(argument, substitutions),
-    );
-
-    return this.instantiateNamedType(baseType, substitutedArguments);
-  }
-
-  private substituteType(
-    type: GrimoireType,
-    substitutions: ReadonlyMap<string, GrimoireType>,
-  ): GrimoireType {
-    if (type instanceof TypeParameterType) {
-      return substitutions.get(type.name) ?? type;
-    }
-
-    if (type instanceof ArrayType) {
-      return new ArrayType(this.substituteType(type.elementType, substitutions));
-    }
-
-    if (type instanceof EntityHandleType) {
-      const entityType = this.substituteNamedType(type.entityType, substitutions);
-      return new EntityHandleType(entityType);
-    }
-
-    if (type instanceof QueryType) {
-      const entityType = this.substituteNamedType(type.entityType, substitutions);
-      return new QueryType(
-        entityType,
-        type.filters.map((filter) => ({
-          mode: filter.mode,
-          type: this.substituteNamedType(filter.type, substitutions),
-        })),
-      );
-    }
-
-    if (type instanceof PrefabType) {
-      return new PrefabType(
-        type.name,
-        this.substituteNamedType(type.entityType, substitutions),
-      );
-    }
-
-    if (type instanceof TaskType) {
-      return new TaskType(this.substituteType(type.resultType, substitutions));
-    }
-
-    if (type instanceof NullableType) {
-      return new NullableType(this.substituteType(type.baseType, substitutions));
-    }
-
-    if (type instanceof FunctionType) {
-      return this.substituteFunctionType(type, substitutions);
-    }
-
-    if (type instanceof NamedType) {
-      return this.substituteNamedType(type, substitutions);
-    }
-
-    return type;
-  }
-
-  private resolveSpecialTypeRef(typeRef: TypeRef): GrimoireType | undefined {
-    const normalizedName = typeRef.name.lexeme.toLowerCase();
-
-    if (normalizedName === "handle") {
-      if (typeRef.typeArguments.length !== 1) {
-        this.report(typeRef.name, "Handle<T> expects exactly one entity type argument.");
-        return ERROR_TYPE;
-      }
-
-      const entityTypeRef = typeRef.typeArguments[0];
-
-      if (entityTypeRef === undefined) {
-        return ERROR_TYPE;
-      }
-
-      const entityType = this.resolvePrefabEntityType(entityTypeRef);
-
-      if (entityType === undefined) {
-        return ERROR_TYPE;
-      }
-
-      return this.wrapNullableType(
-        this.wrapArrayType(new EntityHandleType(entityType), typeRef.arrayDepth),
-        typeRef,
-      );
-    }
-
-    if (normalizedName === "query") {
-      if (typeRef.typeArguments.length < 1) {
-        this.report(typeRef.name, "Query<T> expects at least one type argument.");
-        return ERROR_TYPE;
-      }
-
-      const entityTypeRef = typeRef.typeArguments[0];
-
-      if (entityTypeRef === undefined) {
-        return ERROR_TYPE;
-      }
-
-      const entityType = this.resolvePrefabEntityType(entityTypeRef);
-
-      if (entityType === undefined) {
-        return ERROR_TYPE;
-      }
-
-      const filters = [];
-
-      for (const filterTypeRef of typeRef.typeArguments.slice(1)) {
-        const filter = this.resolveQueryFilter(filterTypeRef);
-
-        if (filter !== undefined) {
-          filters.push(filter);
-        }
-      }
-
-      return this.wrapNullableType(
-        this.wrapArrayType(new QueryType(entityType, filters), typeRef.arrayDepth),
-        typeRef,
-      );
-    }
-
-    if (normalizedName === "with" || normalizedName === "without") {
-      this.report(typeRef.name, `${typeRef.name.lexeme}<T> can only appear inside Query<...>.`);
-      return ERROR_TYPE;
-    }
-
-    return undefined;
-  }
-
-  private resolveQueryFilter(typeRef: TypeRef): QueryType["filters"][number] | undefined {
-    const normalizedName = typeRef.name.lexeme.toLowerCase();
-
-    if (normalizedName !== "with" && normalizedName !== "without") {
-      this.report(typeRef.name, `Query filters must use With<T> or Without<T>, received '${typeRef.name.lexeme}'.`);
-      return undefined;
-    }
-
-    if (typeRef.typeArguments.length !== 1) {
-      this.report(typeRef.name, `${typeRef.name.lexeme}<T> expects exactly one filter type argument.`);
-      return undefined;
-    }
-
-    const filterTypeRef = typeRef.typeArguments[0];
-
-    if (filterTypeRef === undefined) {
-      return undefined;
-    }
-
-    const filterType = this.resolveTypeRef(filterTypeRef);
-    const namedFilterType =
-      filterType instanceof EntityHandleType
-        ? filterType.entityType
-        : filterType instanceof NamedType
-          ? filterType
-          : undefined;
-
-    if (
-      namedFilterType === undefined ||
-      (namedFilterType.kind !== "component" && namedFilterType.kind !== "entity")
-    ) {
-      this.report(
-        typeRef.typeArguments[0]?.name ?? typeRef.name,
-        `Query filters require entity or component types, received '${filterType.displayName}'.`,
-      );
-      return undefined;
-    }
-
-    return {
-      mode: normalizedName === "with" ? "with" : "without",
-      type: namedFilterType,
-    };
-  }
-
-  private resolvePrefabEntityType(typeRef: TypeRef): NamedType | undefined {
-    const resolvedType = this.resolveTypeRef(typeRef);
-    const entityType =
-      resolvedType instanceof EntityHandleType
-        ? resolvedType.entityType
-        : resolvedType instanceof NamedType && resolvedType.kind === "entity"
-          ? resolvedType
-          : undefined;
-
-    if (entityType === undefined) {
-      this.report(typeRef.name, `Expected an entity type, received '${resolvedType.displayName}'.`);
-      return undefined;
-    }
-
-    return entityType;
-  }
-
-  private wrapArrayType(type: GrimoireType, arrayDepth: number): GrimoireType {
-    let result = type;
-
-    for (let depth = 0; depth < arrayDepth; depth += 1) {
-      result = new ArrayType(result);
-    }
-
-    return result;
-  }
-
-  private wrapNullableType(type: GrimoireType, typeRef: TypeRef): GrimoireType {
-    if (!typeRef.nullable || type === ERROR_TYPE) {
-      return type;
-    }
-
-    return new NullableType(type);
-  }
-
-  private expressionToken(expression: Expr): Token | undefined {
-    if (expression instanceof LiteralExpr) {
-      return expression.token;
-    }
-
-    if (expression instanceof VariableExpr) {
-      return expression.name;
-    }
-
-    if (expression instanceof UnaryExpr) {
-      return expression.operator;
-    }
-
-    if (expression instanceof BinaryExpr) {
-      return expression.operator;
-    }
-
-    if (expression instanceof CastExpr) {
-      return expression.keyword;
-    }
-
-    if (expression instanceof SpawnExpr || expression instanceof RollExpr) {
-      return expression.keyword;
-    }
-
-    if (expression instanceof GetExpr || expression instanceof MemberCallExpr) {
-      return expression.name;
-    }
-
-    if (expression instanceof CallExpr) {
-      return expression.closingParen;
-    }
-
-    if (expression instanceof IndexExpr || expression instanceof ArrayLiteralExpr) {
-      return expression.closingBracket;
-    }
-
-    if (expression instanceof StructInitExpr) {
-      return expression.structName;
-    }
-
-    if (expression instanceof AssignmentExpr) {
-      return expression.operator;
-    }
-
-    if (expression instanceof GroupingExpr) {
-      return this.expressionToken(expression.expression);
-    }
-
-    return undefined;
-  }
-
-  private report(token: { line: number; column: number }, message: string): void {
-    this.diagnostics.report(
-      "analyzer",
-      token.line,
-      token.column,
-      message,
-      "error",
-      this.currentSourcePath,
-    );
-  }
 }

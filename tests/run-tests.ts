@@ -7,4 +7,5 @@ import "./compiler/examples.test";
 import "./cli/grim.test";
 import "./lsp/server.test";
 import "./runtime/hot-reload.test";
+import "./runtime/native-smoke.test";
 import "./tools/bundle-assets.test";

@@ -90,7 +90,9 @@ export class Scanner {
         this.addToken(PunctuationTokenKind.DOT);
         return;
       case "?":
-        this.addToken(PunctuationTokenKind.QUESTION);
+        this.addToken(
+          this.match("?") ? OperatorTokenKind.QUESTION_QUESTION : PunctuationTokenKind.QUESTION,
+        );
         return;
       case ";":
         this.addToken(PunctuationTokenKind.SEMICOLON);

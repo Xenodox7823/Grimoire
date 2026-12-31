@@ -20,8 +20,10 @@ import {
 import {
   ActionDeclStmt,
   BlockStmt,
+  BreakStmt,
   ClearStmt,
   ComponentDeclStmt,
+  ContinueStmt,
   DestroyStmt,
   DrawCircleStmt,
   DrawRectStmt,
@@ -99,6 +101,12 @@ function serializeStmt(statement: Stmt): object {
       iterator: statement.iterator.lexeme,
       iterable: serializeExpr(statement.iterable),
       body: serializeStmt(statement.body),
+    };
+  }
+
+  if (statement instanceof BreakStmt || statement instanceof ContinueStmt) {
+    return {
+      kind: statement.kind,
     };
   }
 

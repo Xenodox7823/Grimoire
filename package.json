@@ -1,7 +1,7 @@
 {
   "$schema": "./schemas/package.schema.json",
   "name": "grimoire",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Game-development programming language with ECS syntax that transpiles to C++20 with Raylib bindings.",
   "license": "MIT",
   "author": "XenoDox7823",

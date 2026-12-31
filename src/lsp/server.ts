@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import {
+  RAYLIB_KEY_NAMES,
   parseSource,
   SemanticAnalyzer,
   type Diagnostic as GrimoireDiagnostic,
@@ -9,7 +10,9 @@ import {
 const LSP_DIAGNOSTIC_ERROR = 1;
 const LSP_DIAGNOSTIC_WARNING = 2;
 const LSP_COMPLETION_KIND_MODULE = 9;
+const LSP_COMPLETION_KIND_ENUM = 13;
 const LSP_COMPLETION_KIND_KEYWORD = 14;
+const LSP_COMPLETION_KIND_ENUM_MEMBER = 20;
 const LSP_MARKUP_KIND_MARKDOWN = "markdown";
 const WORD_PATTERN = /[A-Za-z0-9_:]/u;
 
@@ -43,6 +46,11 @@ export interface LspHover {
     readonly value: string;
   };
   readonly range?: LspRange;
+}
+
+export interface LspLocation {
+  readonly uri: string;
+  readonly range: LspRange;
 }
 
 export interface ManagedTextDocument {
@@ -88,6 +96,7 @@ interface LspConnection extends DiagnosticPublisher {
           readonly resolveProvider: boolean;
         };
         readonly hoverProvider: boolean;
+        readonly definitionProvider: boolean;
       };
     },
   ): void;
@@ -101,6 +110,14 @@ interface LspConnection extends DiagnosticPublisher {
       };
       readonly position: LspPosition;
     }) => LspHover | null,
+  ): void;
+  onDefinition(
+    handler: (params: {
+      readonly textDocument: {
+        readonly uri: string;
+      };
+      readonly position: LspPosition;
+    }) => LspLocation | null,
   ): void;
   listen(): void;
 }
@@ -144,6 +161,23 @@ const CORE_COMPLETIONS: readonly LspCompletionItem[] = [
     insertText: "struct",
   },
   {
+    label: "BREAK",
+    kind: LSP_COMPLETION_KIND_KEYWORD,
+    detail: "Exit the enclosing while or for loop.",
+    insertText: "break",
+  },
+  {
+    label: "CONTINUE",
+    kind: LSP_COMPLETION_KIND_KEYWORD,
+    detail: "Skip to the next iteration of the enclosing loop.",
+    insertText: "continue",
+  },
+  {
+    label: "Key",
+    kind: LSP_COMPLETION_KIND_ENUM,
+    detail: "Typed Raylib keyboard key enum (e.g. Key.SPACE, Key.ENTER).",
+  },
+  {
     label: "std:math",
     kind: LSP_COMPLETION_KIND_MODULE,
     detail: "Built-in vector, matrix, and raymath helpers.",
@@ -153,6 +187,16 @@ const CORE_COMPLETIONS: readonly LspCompletionItem[] = [
     kind: LSP_COMPLETION_KIND_MODULE,
     detail: "Built-in collision and raycast helpers.",
   },
+  {
+    label: "std:data",
+    kind: LSP_COMPLETION_KIND_MODULE,
+    detail: "Built-in JSON and file text buffer helpers.",
+  },
+  ...RAYLIB_KEY_NAMES.map((keyName) => ({
+    label: `Key.${keyName}`,
+    kind: LSP_COMPLETION_KIND_ENUM_MEMBER,
+    detail: `Raylib key constant KEY_${keyName}.`,
+  })),
 ] as const;
 
 const HOVER_CONTENT = new Map<string, string>([
@@ -183,6 +227,22 @@ const HOVER_CONTENT = new Map<string, string>([
   [
     "std:physics",
     "Built-in physics module exposing `CheckCollision`, `CircleOverlap`, and `Raycast3D`.",
+  ],
+  [
+    "key",
+    "```grim\nif keyDown(Key.SPACE) { }\n```\nBuilt-in typed Raylib keyboard key enum. Also works with `keyPressed(Key.*)` and `keyReleased(Key.*)`.",
+  ],
+  [
+    "break",
+    "```grim\nbreak\n```\nExits the innermost `while` or `for` loop.",
+  ],
+  [
+    "continue",
+    "```grim\ncontinue\n```\nAdvances the innermost `while` or `for` loop to its next iteration.",
+  ],
+  [
+    "std:data",
+    "Built-in data module exposing `JsonValue`, `FileTextBuffer`, and JSON/file helpers.",
   ],
 ] as const);
 
@@ -318,6 +378,56 @@ export function createHover(
     },
     range,
   };
+}
+
+const DECLARATION_PATTERNS: readonly RegExp[] = [
+  /^\s*(?:export\s+)?(?:entity|component|system|resource|prefab|struct|enum)\s+([A-Za-z_][A-Za-z0-9_]*)\b/u,
+  /^\s*(?:export\s+)?(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\b/u,
+  /^\s*(?:let|mut|const|ref)\s+([A-Za-z_][A-Za-z0-9_]*)\b/u,
+];
+
+export function createDefinition(
+  uri: string,
+  sourceText: string,
+  position: LspPosition,
+): LspLocation | null {
+  const wordRange = getWordRangeAtPosition(sourceText, position);
+
+  if (wordRange === undefined) {
+    return null;
+  }
+
+  const lines = sourceText.split(/\r?\n/u);
+  const targetLine = lines[wordRange.start.line] ?? "";
+  const symbol = targetLine.slice(wordRange.start.character, wordRange.end.character).trim();
+
+  if (symbol.length === 0) {
+    return null;
+  }
+
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex] ?? "";
+
+    for (const pattern of DECLARATION_PATTERNS) {
+      const match = pattern.exec(line);
+      const declaredName = match?.[1];
+
+      if (declaredName !== symbol) {
+        continue;
+      }
+
+      const startChar = line.indexOf(declaredName);
+      return {
+        uri,
+        range: {
+          start: { line: lineIndex, character: Math.max(startChar, 0) },
+          end: { line: lineIndex, character: Math.max(startChar, 0) + declaredName.length },
+        },
+      };
+    }
+  }
+
+  return null;
 }
 
 export function collectDocumentDiagnostics(
@@ -457,6 +567,7 @@ export function startServer(): void {
         resolveProvider: false,
       },
       hoverProvider: true,
+      definitionProvider: true,
     },
   }));
 
@@ -485,6 +596,16 @@ export function startServer(): void {
     }
 
     return createHover(document.getText(), params.position);
+  });
+
+  connection.onDefinition((params) => {
+    const document = documents.get(params.textDocument.uri);
+
+    if (document === undefined) {
+      return null;
+    }
+
+    return createDefinition(params.textDocument.uri, document.getText(), params.position);
   });
 
   documents.listen(connection);

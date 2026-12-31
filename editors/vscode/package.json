@@ -1,0 +1,36 @@
+{
+  "name": "grimoire-vscode",
+  "displayName": "Grimoire",
+  "description": "Syntax highlighting, editing configuration, and LSP wiring for the Grimoire game-development language (.grim).",
+  "version": "0.1.0",
+  "publisher": "XenoDox7823",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "grimoire",
+        "aliases": [
+          "Grimoire",
+          "grimoire"
+        ],
+        "extensions": [
+          ".grim"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "grimoire",
+        "scopeName": "source.grimoire",
+        "path": "./syntaxes/grimoire.tmLanguage.json"
+      }
+    ]
+  }
+}

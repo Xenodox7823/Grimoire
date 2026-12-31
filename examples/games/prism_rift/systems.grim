@@ -4,17 +4,19 @@ import { Archive, DropKind, EchoKind, Mode, clampf, pointerRect, screenMidX, scr
 import { ArcSpark, EchoFiend, EchoPulse, EchoShard, PrismCore, Seer, ShockRing, SigilBolt } from "./entities.grim"
 import { awardPoints, deployAnchor, deployScoutPair, deployWeaverArc, emitBurst, emitRing, harmPlayer, spawnBossCore, spawnEnemyPulse, spawnPlayerBolt, spawnShard, startRun } from "./gameplay.grim"
 
+export struct RiftEntities {
+  players: Seer[],
+  fiends: EchoFiend[],
+  bosses: PrismCore[],
+  bolts: SigilBolt[],
+  pulses: EchoPulse[],
+  shards: EchoShard[],
+  sparks: ArcSpark[],
+  rings: ShockRing[]
+}
+
 export system BootSystem {
-  tick(
-    players: Seer[],
-    fiends: EchoFiend[],
-    bosses: PrismCore[],
-    bolts: SigilBolt[],
-    pulses: EchoPulse[],
-    shards: EchoShard[],
-    sparks: ArcSpark[],
-    rings: ShockRing[]
-  ) {
+  tick(ecs: RiftEntities) {
     let dt: float = clampf(getDeltaTime(), 0.0, 0.05)
     Archive.presentationTime += dt
     Archive.titlePulse += dt
@@ -31,23 +33,14 @@ export system BootSystem {
       Archive.booted = true
       Archive.loadRiftbook()
       Archive.loadProfile()
-      startRun(players, fiends, bosses, bolts, pulses, shards, sparks, rings)
+      startRun(ecs.players, ecs.fiends, ecs.bosses, ecs.bolts, ecs.pulses, ecs.shards, ecs.sparks, ecs.rings)
       Archive.mode = Mode.TITLE
     }
   }
 }
 
 export system MenuSystem {
-  tick(
-    players: Seer[],
-    fiends: EchoFiend[],
-    bosses: PrismCore[],
-    bolts: SigilBolt[],
-    pulses: EchoPulse[],
-    shards: EchoShard[],
-    sparks: ArcSpark[],
-    rings: ShockRing[]
-  ) {
+  tick(ecs: RiftEntities) {
     let cursor = pointerRect()
     let clicked: boolean = mouseClicked(0)
 
@@ -55,9 +48,9 @@ export system MenuSystem {
       Archive.hoverStart = CheckCollision(cursor, titleButtonRect(0))
       Archive.hoverSettings = CheckCollision(cursor, titleButtonRect(1))
 
-      if keyDown("ENTER") || (Archive.hoverStart && clicked) {
-        startRun(players, fiends, bosses, bolts, pulses, shards, sparks, rings)
-      } else if keyDown("S") || (Archive.hoverSettings && clicked) {
+      if keyDown(Key.ENTER) || (Archive.hoverStart && clicked) {
+        startRun(ecs.players, ecs.fiends, ecs.bosses, ecs.bolts, ecs.pulses, ecs.shards, ecs.sparks, ecs.rings)
+      } else if keyDown(Key.S) || (Archive.hoverSettings && clicked) {
         Archive.mode = Mode.SETTINGS
       }
       return
@@ -66,7 +59,7 @@ export system MenuSystem {
     if Archive.mode == Mode.SETTINGS {
       Archive.hoverBack = CheckCollision(cursor, settingsRowRect(4))
 
-      if keyDown("ESCAPE") || (Archive.hoverBack && clicked) {
+      if keyDown(Key.ESCAPE) || (Archive.hoverBack && clicked) {
         Archive.mode = Mode.TITLE
       } else if clicked && CheckCollision(cursor, settingsRowRect(0)) {
         Archive.cycleDifficulty()
@@ -81,22 +74,22 @@ export system MenuSystem {
     }
 
     if Archive.mode == Mode.PLAYING {
-      if keyDown("P") || keyDown("ESCAPE") {
+      if keyDown(Key.P) || keyDown(Key.ESCAPE) {
         Archive.mode = Mode.PAUSED
       }
       return
     }
 
     if Archive.mode == Mode.PAUSED {
-      if keyDown("P") || keyDown("ESCAPE") || keyDown("ENTER") {
+      if keyDown(Key.P) || keyDown(Key.ESCAPE) || keyDown(Key.ENTER) {
         Archive.mode = Mode.PLAYING
       }
       return
     }
 
     if Archive.mode == Mode.GAMEOVER || Archive.mode == Mode.VICTORY {
-      if keyDown("ENTER") || keyDown("R") {
-        startRun(players, fiends, bosses, bolts, pulses, shards, sparks, rings)
+      if keyDown(Key.ENTER) || keyDown(Key.R) {
+        startRun(ecs.players, ecs.fiends, ecs.bosses, ecs.bolts, ecs.pulses, ecs.shards, ecs.sparks, ecs.rings)
       }
     }
   }
@@ -114,16 +107,16 @@ export system PilotSystem {
       mut moveX: float = 0.0
       mut moveY: float = 0.0
 
-      if keyDown("A") || keyDown("LEFT") {
+      if keyDown(Key.A) || keyDown(Key.LEFT) {
         moveX -= 1.0
       }
-      if keyDown("D") || keyDown("RIGHT") {
+      if keyDown(Key.D) || keyDown(Key.RIGHT) {
         moveX += 1.0
       }
-      if keyDown("W") || keyDown("UP") {
+      if keyDown(Key.W) || keyDown(Key.UP) {
         moveY -= 1.0
       }
-      if keyDown("S") || keyDown("DOWN") {
+      if keyDown(Key.S) || keyDown(Key.DOWN) {
         moveY += 1.0
       }
 
@@ -139,7 +132,7 @@ export system PilotSystem {
         player.fireCooldown -= dt
       }
 
-      if (keyDown("SPACE") || mouseDown(0)) && player.fireCooldown <= 0.0 {
+      if (keyDown(Key.SPACE) || mouseDown(0)) && player.fireCooldown <= 0.0 {
         spawnPlayerBolt(player.x, player.y - 24.0, Vector2(0.0, -1.0), 1)
         player.fireCooldown = 0.14
         Archive.requestPulse()
@@ -186,22 +179,14 @@ export system DirectorSystem {
 }
 
 export system MotionSystem {
-  tick(
-    fiends: EchoFiend[],
-    bosses: PrismCore[],
-    bolts: SigilBolt[],
-    pulses: EchoPulse[],
-    shards: EchoShard[],
-    sparks: ArcSpark[],
-    rings: ShockRing[]
-  ) {
+  tick(ecs: RiftEntities) {
     if Archive.mode != Mode.PLAYING {
       return
     }
 
     let dt: float = clampf(getDeltaTime(), 0.0, 0.05)
 
-    for bolt in bolts {
+    for bolt in ecs.bolts {
       bolt.x += bolt.vx * dt
       bolt.y += bolt.vy * dt
       bolt.ttl -= dt
@@ -210,7 +195,7 @@ export system MotionSystem {
       }
     }
 
-    for pulse in pulses {
+    for pulse in ecs.pulses {
       pulse.x += pulse.vx * dt
       pulse.y += pulse.vy * dt
       pulse.ttl -= dt
@@ -219,7 +204,7 @@ export system MotionSystem {
       }
     }
 
-    for fiend in fiends {
+    for fiend in ecs.fiends {
       fiend.drift += dt
       fiend.x += sin(fiend.drift * 2.0) * 60.0 * dt
       fiend.y += fiend.speed * dt
@@ -235,7 +220,7 @@ export system MotionSystem {
       }
     }
 
-    for boss in bosses {
+    for boss in ecs.bosses {
       boss.phaseTimer += dt
       if boss.y < 180.0 {
         boss.y += boss.vy * dt
@@ -250,7 +235,7 @@ export system MotionSystem {
       }
     }
 
-    for shard in shards {
+    for shard in ecs.shards {
       shard.x += shard.vx * dt
       shard.y += shard.vy * dt
       shard.ttl -= dt
@@ -259,7 +244,7 @@ export system MotionSystem {
       }
     }
 
-    for spark in sparks {
+    for spark in ecs.sparks {
       spark.x += spark.vx * dt
       spark.y += spark.vy * dt
       spark.ttl -= dt
@@ -268,7 +253,7 @@ export system MotionSystem {
       }
     }
 
-    for ring in rings {
+    for ring in ecs.rings {
       ring.radius += 160.0 * dt
       ring.ttl -= dt
       if ring.ttl <= 0.0 {
@@ -279,22 +264,15 @@ export system MotionSystem {
 }
 
 export system CombatSystem {
-  tick(
-    players: Seer[],
-    fiends: EchoFiend[],
-    bosses: PrismCore[],
-    bolts: SigilBolt[],
-    pulses: EchoPulse[],
-    shards: EchoShard[]
-  ) {
+  tick(ecs: RiftEntities) {
     if Archive.mode != Mode.PLAYING {
       return
     }
 
-    for bolt in bolts {
+    for bolt in ecs.bolts {
       mut boltConsumed: boolean = false
 
-      for fiend in fiends {
+      for fiend in ecs.fiends {
         if boltConsumed == false && CircleOverlap(Vector2(bolt.x, bolt.y), bolt.radius, Vector2(fiend.x, fiend.y), fiend.radius) {
           fiend.hp -= bolt.damage
           emitBurst(bolt.x, bolt.y, 5, 1)
@@ -312,7 +290,7 @@ export system CombatSystem {
       }
 
       if boltConsumed == false {
-        for boss in bosses {
+        for boss in ecs.bosses {
           if boltConsumed == false && CircleOverlap(Vector2(bolt.x, bolt.y), bolt.radius, Vector2(boss.x, boss.y), boss.radius) {
             boss.hp -= bolt.damage
             emitBurst(bolt.x, bolt.y, 6, 2)
@@ -331,15 +309,15 @@ export system CombatSystem {
       }
     }
 
-    for player in players {
-      for pulse in pulses {
+    for player in ecs.players {
+      for pulse in ecs.pulses {
         if CircleOverlap(Vector2(player.x, player.y), player.radius, Vector2(pulse.x, pulse.y), pulse.radius) {
           harmPlayer(player, pulse.damage)
           DESTROY pulse
         }
       }
 
-      for shard in shards {
+      for shard in ecs.shards {
         if CircleOverlap(Vector2(player.x, player.y), player.radius, Vector2(shard.x, shard.y), shard.radius) {
           awardPoints(shard.value)
           DESTROY shard
@@ -350,16 +328,7 @@ export system CombatSystem {
 }
 
 export system RenderSystem {
-  tick(
-    players: Seer[],
-    fiends: EchoFiend[],
-    bosses: PrismCore[],
-    bolts: SigilBolt[],
-    pulses: EchoPulse[],
-    shards: EchoShard[],
-    sparks: ArcSpark[],
-    rings: ShockRing[]
-  ) {
+  tick(ecs: RiftEntities) {
     let midX: float = screenMidX()
     let midY: float = screenMidY()
 
@@ -382,27 +351,27 @@ export system RenderSystem {
       return
     }
 
-    for spark in sparks {
+    for spark in ecs.sparks {
       DRAW_CIRCLE(spark.x, spark.y, spark.size, ColorHex("#9AD5FF"))
     }
 
-    for ring in rings {
+    for ring in ecs.rings {
       DRAW_CIRCLE(ring.x, ring.y, ring.radius, Color(120, 220, 255, 80))
     }
 
-    for shard in shards {
+    for shard in ecs.shards {
       DRAW_CIRCLE(shard.x, shard.y, shard.radius, ColorHex("#FFD86A"))
     }
 
-    for bolt in bolts {
+    for bolt in ecs.bolts {
       DRAW_CIRCLE(bolt.x, bolt.y, bolt.radius, ColorHex("#52E3FF"))
     }
 
-    for pulse in pulses {
+    for pulse in ecs.pulses {
       DRAW_CIRCLE(pulse.x, pulse.y, pulse.radius, ColorHex("#FF8BEA"))
     }
 
-    for fiend in fiends {
+    for fiend in ecs.fiends {
       if fiend.kind == EchoKind.ANCHOR {
         DRAW_RECT(fiend.x - fiend.radius, fiend.y - fiend.radius, fiend.radius * 2.0, fiend.radius * 2.0, ColorHex("#FF6B8A"))
       } else {
@@ -410,11 +379,11 @@ export system RenderSystem {
       }
     }
 
-    for boss in bosses {
+    for boss in ecs.bosses {
       DRAW_CIRCLE(boss.x, boss.y, boss.radius, ColorHex("#FFE27A"))
     }
 
-    for player in players {
+    for player in ecs.players {
       DRAW_CIRCLE(player.x, player.y, player.radius, ColorHex("#FFFFFF"))
     }
 

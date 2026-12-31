@@ -261,6 +261,108 @@ export const AUDIO_BUS_TYPE = createNativeType("AudioBus", "grimoire::AudioBus")
 export const FILE_TEXT_TYPE = createNativeType("FileTextBuffer", "grimoire::FileTextBuffer");
 export const JSON_VALUE_TYPE = createNativeType("JsonValue", "grimoire::JsonValue");
 
+export const RAYLIB_KEY_NAMES: readonly string[] = [
+  "A",
+  "B",
+  "C",
+  "D",
+  "E",
+  "F",
+  "G",
+  "H",
+  "I",
+  "J",
+  "K",
+  "L",
+  "M",
+  "N",
+  "O",
+  "P",
+  "Q",
+  "R",
+  "S",
+  "T",
+  "U",
+  "V",
+  "W",
+  "X",
+  "Y",
+  "Z",
+  "ZERO",
+  "ONE",
+  "TWO",
+  "THREE",
+  "FOUR",
+  "FIVE",
+  "SIX",
+  "SEVEN",
+  "EIGHT",
+  "NINE",
+  "SPACE",
+  "ENTER",
+  "ESCAPE",
+  "TAB",
+  "BACKSPACE",
+  "DELETE",
+  "INSERT",
+  "HOME",
+  "END",
+  "PAGE_UP",
+  "PAGE_DOWN",
+  "LEFT",
+  "RIGHT",
+  "UP",
+  "DOWN",
+  "LEFT_SHIFT",
+  "RIGHT_SHIFT",
+  "LEFT_CONTROL",
+  "RIGHT_CONTROL",
+  "LEFT_ALT",
+  "RIGHT_ALT",
+  "LEFT_SUPER",
+  "RIGHT_SUPER",
+  "F1",
+  "F2",
+  "F3",
+  "F4",
+  "F5",
+  "F6",
+  "F7",
+  "F8",
+  "F9",
+  "F10",
+  "F11",
+  "F12",
+  "APOSTROPHE",
+  "COMMA",
+  "MINUS",
+  "PERIOD",
+  "SLASH",
+  "SEMICOLON",
+  "EQUAL",
+  "LEFT_BRACKET",
+  "BACKSLASH",
+  "RIGHT_BRACKET",
+  "GRAVE",
+  "CAPS_LOCK",
+  "NUM_LOCK",
+  "SCROLL_LOCK",
+  "PRINT_SCREEN",
+  "PAUSE",
+] as const;
+
+export const KEY_TYPE = new NamedType("enum", "Key", [], [], undefined, "KeyboardKey");
+
+for (const keyName of RAYLIB_KEY_NAMES) {
+  KEY_TYPE.fields.set(keyName, {
+    kind: "field",
+    name: keyName,
+    type: KEY_TYPE,
+    mutable: false,
+    declaration: KEY_TYPE,
+  });
+}
+
 export const SPRITE_TYPE = TEXTURE2D_TYPE;
 
 export const BUILTIN_NATIVE_TYPES: ReadonlyMap<string, NamedType> = new Map<
@@ -288,6 +390,7 @@ export const BUILTIN_NATIVE_TYPES: ReadonlyMap<string, NamedType> = new Map<
   ["MaterialMap", MATERIAL_MAP_TYPE],
   ["Light", LIGHT_TYPE],
   ["AudioBus", AUDIO_BUS_TYPE],
+  ["Key", KEY_TYPE],
 ]);
 
 export function isNamedType(type: GrimoireType): type is NamedType {
@@ -312,6 +415,24 @@ export function isTypeParameterType(type: GrimoireType): type is TypeParameterTy
 
 export function isQueryType(type: GrimoireType): type is QueryType {
   return type instanceof QueryType;
+}
+
+export function isQueryFieldType(type: GrimoireType): boolean {
+  return isQueryType(type) || (isArrayType(type) && isEntityHandleType(type.elementType));
+}
+
+export function isQueryBundleStructType(type: GrimoireType): type is NamedType {
+  if (!(type instanceof NamedType) || type.kind !== "struct" || type.fields.size === 0) {
+    return false;
+  }
+
+  for (const field of type.fields.values()) {
+    if (!isQueryFieldType(field.type)) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 export function isPrefabType(type: GrimoireType): type is PrefabType {

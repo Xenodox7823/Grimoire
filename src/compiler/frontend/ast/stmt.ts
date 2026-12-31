@@ -104,6 +104,22 @@ export class WhileStmt extends Stmt {
   }
 }
 
+export class BreakStmt extends Stmt {
+  public readonly kind = "BreakStmt";
+
+  constructor(public readonly keyword: Token) {
+    super();
+  }
+}
+
+export class ContinueStmt extends Stmt {
+  public readonly kind = "ContinueStmt";
+
+  constructor(public readonly keyword: Token) {
+    super();
+  }
+}
+
 export class ForStmt extends Stmt {
   public readonly kind = "ForStmt";
 

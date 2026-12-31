@@ -70,8 +70,19 @@ fn fireTitanPattern(titan: Titan, step: int) {
   }
 }
 
+export struct VanguardEntities {
+  players: PlayerShip[],
+  drones: EnemyDrone[],
+  titans: Titan[],
+  playerBolts: PlasmaBolt[],
+  enemyBolts: EnemyBolt[],
+  pickups: PickupOrb[],
+  particles: BurstParticle[],
+  waves: Shockwave[]
+}
+
 export system MetaSystem {
-  tick(players: PlayerShip[], drones: EnemyDrone[], titans: Titan[], playerBolts: PlasmaBolt[], enemyBolts: EnemyBolt[], pickups: PickupOrb[], particles: BurstParticle[], waves: Shockwave[]) {
+  tick(ecs: VanguardEntities) {
     let dt: float = getDeltaTime()
 
     Arena.runTime += dt
@@ -100,7 +111,7 @@ export system MetaSystem {
       Arena.booted = true
     }
 
-    if keyDown("F11") {
+    if keyDown(Key.F11) {
       if Arena.fullscreenLatch == false {
         toggleFullscreen()
         Arena.fullscreenLatch = true
@@ -118,9 +129,9 @@ export system MetaSystem {
     }
 
     if Arena.phase == GamePhase.TITLE {
-      if keyDown("SPACE") {
+      if keyDown(Key.SPACE) {
         if Arena.startLatch == false {
-          startRun(players, drones, titans, playerBolts, enemyBolts, pickups, particles, waves)
+          startRun(ecs.players, ecs.drones, ecs.titans, ecs.playerBolts, ecs.enemyBolts, ecs.pickups, ecs.particles, ecs.waves)
           Arena.startLatch = true
         }
       } else {
@@ -130,9 +141,9 @@ export system MetaSystem {
     }
 
     if Arena.phase == GamePhase.GAMEOVER || Arena.phase == GamePhase.VICTORY {
-      if keyDown("SPACE") {
+      if keyDown(Key.SPACE) {
         if Arena.startLatch == false {
-          startRun(players, drones, titans, playerBolts, enemyBolts, pickups, particles, waves)
+          startRun(ecs.players, ecs.drones, ecs.titans, ecs.playerBolts, ecs.enemyBolts, ecs.pickups, ecs.particles, ecs.waves)
           Arena.startLatch = true
         }
       } else {
@@ -141,7 +152,7 @@ export system MetaSystem {
       return
     }
 
-    if players.length() == 0 && Arena.phase == GamePhase.PLAYING {
+    if ecs.players.length() == 0 && Arena.phase == GamePhase.PLAYING {
       Arena.phase = GamePhase.GAMEOVER
     }
   }
@@ -171,16 +182,16 @@ export system PilotSystem {
       mut moveX: float = 0.0
       mut moveY: float = 0.0
 
-      if keyDown("LEFT") || keyDown("A") {
+      if keyDown(Key.LEFT) || keyDown(Key.A) {
         moveX -= 1.0
       }
-      if keyDown("RIGHT") || keyDown("D") {
+      if keyDown(Key.RIGHT) || keyDown(Key.D) {
         moveX += 1.0
       }
-      if keyDown("UP") || keyDown("W") {
+      if keyDown(Key.UP) || keyDown(Key.W) {
         moveY -= 1.0
       }
-      if keyDown("DOWN") || keyDown("S") {
+      if keyDown(Key.DOWN) || keyDown(Key.S) {
         moveY += 1.0
       }
 
@@ -190,7 +201,7 @@ export system PilotSystem {
       }
 
       mut thrust: float = player.thrust + Arena.overdrive * 70.0
-      if keyDown("LEFT_SHIFT") && player.dashCooldown <= 0.0 {
+      if keyDown(Key.LEFT_SHIFT) && player.dashCooldown <= 0.0 {
         player.dashCooldown = 1.5
         player.invuln = 0.28
         thrust += 260.0
@@ -205,7 +216,7 @@ export system PilotSystem {
       player.x = clampf(player.x, 70.0, (screenWidth() as float) - 70.0)
       player.y = clampf(player.y, 90.0, (screenHeight() as float) - 90.0)
 
-      if keyDown("SPACE") || (isGamepadAvailable(0) && isGamepadButtonPressed(0, 7)) {
+      if keyDown(Key.SPACE) || (isGamepadAvailable(0) && isGamepadButtonPressed(0, 7)) {
         if player.fireCooldown <= 0.0 {
           firePlayerBurst(player)
         }
@@ -307,14 +318,14 @@ export system EnemyDirectorSystem {
 }
 
 export system MotionSystem {
-  tick(players: PlayerShip[], drones: EnemyDrone[], titans: Titan[], playerBolts: PlasmaBolt[], enemyBolts: EnemyBolt[], pickups: PickupOrb[], particles: BurstParticle[], waves: Shockwave[]) {
+  tick(ecs: VanguardEntities) {
     let dt: float = getDeltaTime()
 
-    for player in players {
+    for player in ecs.players {
       player.pulse += dt * 3.0
     }
 
-    for drone in drones {
+    for drone in ecs.drones {
       if drone.hp > 0 {
         drone.y += drone.vy * dt
         drone.pulse += dt * 4.0
@@ -325,13 +336,13 @@ export system MotionSystem {
       }
     }
 
-    for titan in titans {
+    for titan in ecs.titans {
       if titan.hp > 0 {
         titan.pulse += dt * 2.0
       }
     }
 
-    for bolt in playerBolts {
+    for bolt in ecs.playerBolts {
       bolt.x += bolt.vx * dt
       bolt.y += bolt.vy * dt
       bolt.ttl -= dt
@@ -340,7 +351,7 @@ export system MotionSystem {
       }
     }
 
-    for bolt in enemyBolts {
+    for bolt in ecs.enemyBolts {
       bolt.x += bolt.vx * dt
       bolt.y += bolt.vy * dt
       bolt.ttl -= dt
@@ -349,7 +360,7 @@ export system MotionSystem {
       }
     }
 
-    for pickup in pickups {
+    for pickup in ecs.pickups {
       pickup.y += pickup.vy * dt
       pickup.x += sin(pickup.pulse * 6.0) * 26.0 * dt
       pickup.pulse += dt
@@ -359,7 +370,7 @@ export system MotionSystem {
       }
     }
 
-    for particle in particles {
+    for particle in ecs.particles {
       particle.x += particle.vx * dt
       particle.y += particle.vy * dt
       particle.vx = lerp(particle.vx, 0.0, 0.08)
@@ -372,7 +383,7 @@ export system MotionSystem {
       }
     }
 
-    for wave in waves {
+    for wave in ecs.waves {
       wave.radius += (260.0 + Arena.overdrive * 120.0) * dt
       wave.ttl -= dt
       wave.pulse += dt * 5.0
@@ -384,14 +395,14 @@ export system MotionSystem {
 }
 
 export system CombatSystem {
-  tick(players: PlayerShip[], drones: EnemyDrone[], titans: Titan[], playerBolts: PlasmaBolt[], enemyBolts: EnemyBolt[], pickups: PickupOrb[], waves: Shockwave[]) {
+  tick(ecs: VanguardEntities) {
     if Arena.phase != GamePhase.PLAYING {
       return
     }
 
-    for bolt in playerBolts {
+    for bolt in ecs.playerBolts {
       if bolt.ttl > 0.0 {
-        for drone in drones {
+        for drone in ecs.drones {
           if drone.hp > 0 && circleHit(bolt.x, bolt.y, bolt.radius, drone.x, drone.y, drone.radius) {
             bolt.ttl = 0.0
             DESTROY bolt
@@ -416,7 +427,7 @@ export system CombatSystem {
           }
         }
 
-        for titan in titans {
+        for titan in ecs.titans {
           if titan.hp > 0 && circleHit(bolt.x, bolt.y, bolt.radius, titan.x, titan.y, titan.radius) {
             bolt.ttl = 0.0
             DESTROY bolt
@@ -440,9 +451,9 @@ export system CombatSystem {
       }
     }
 
-    for bolt in enemyBolts {
+    for bolt in ecs.enemyBolts {
       if bolt.ttl > 0.0 {
-        for player in players {
+        for player in ecs.players {
           if player.hp > 0 && circleHit(bolt.x, bolt.y, bolt.radius, player.x, player.y, player.radius) {
             bolt.ttl = 0.0
             DESTROY bolt
@@ -452,9 +463,9 @@ export system CombatSystem {
       }
     }
 
-    for drone in drones {
+    for drone in ecs.drones {
       if drone.hp > 0 {
-        for player in players {
+        for player in ecs.players {
           if player.hp > 0 && circleHit(drone.x, drone.y, drone.radius, player.x, player.y, player.radius) {
             drone.hp = 0
             emitBurst(drone.x, drone.y, 12, 2)
@@ -466,9 +477,9 @@ export system CombatSystem {
       }
     }
 
-    for titan in titans {
+    for titan in ecs.titans {
       if titan.hp > 0 {
-        for player in players {
+        for player in ecs.players {
           if player.hp > 0 && circleHit(titan.x, titan.y, titan.radius, player.x, player.y, player.radius) {
             damagePlayer(player, 5)
           }
@@ -476,8 +487,8 @@ export system CombatSystem {
       }
     }
 
-    for pickup in pickups {
-      for player in players {
+    for pickup in ecs.pickups {
+      for player in ecs.players {
         if player.hp > 0 && circleHit(pickup.x, pickup.y, pickup.radius, player.x, player.y, player.radius) {
           if pickup.kind == PickupKind.REPAIR {
             if player.hp < player.maxHp {
@@ -496,9 +507,9 @@ export system CombatSystem {
       }
     }
 
-    for wave in waves {
+    for wave in ecs.waves {
       if wave.ttl > 0.0 {
-        for drone in drones {
+        for drone in ecs.drones {
           if drone.hp > 0 && circleHit(wave.x, wave.y, wave.radius, drone.x, drone.y, drone.radius) {
             drone.hp = 0
             grantKill(1)
@@ -512,7 +523,7 @@ export system CombatSystem {
 }
 
 export system RenderSystem {
-  tick(players: PlayerShip[], drones: EnemyDrone[], titans: Titan[], playerBolts: PlasmaBolt[], enemyBolts: EnemyBolt[], pickups: PickupOrb[], particles: BurstParticle[], waves: Shockwave[]) {
+  tick(ecs: VanguardEntities) {
     let width: int = screenWidth()
     let height: int = screenHeight()
     let shakeX: float = sin(Arena.runTime * 38.0) * Arena.cameraShake
@@ -571,13 +582,13 @@ export system RenderSystem {
       return
     }
 
-    for wave in waves {
+    for wave in ecs.waves {
       let ringRadius: int = wave.radius as int
       DRAW_CIRCLE(wave.x + shakeX, wave.y + shakeY, ringRadius, "SKYBLUE")
       DRAW_CIRCLE(wave.x + shakeX, wave.y + shakeY, ringRadius - 4, "BLUE")
     }
 
-    for particle in particles {
+    for particle in ecs.particles {
       if particle.tint == 0 {
         DRAW_CIRCLE(particle.x + shakeX, particle.y + shakeY, particle.size as int, "YELLOW")
       } else if particle.tint == 1 {
@@ -587,7 +598,7 @@ export system RenderSystem {
       }
     }
 
-    for pickup in pickups {
+    for pickup in ecs.pickups {
       if pickup.kind == PickupKind.REPAIR {
         DRAW_CIRCLE(pickup.x + shakeX, pickup.y + shakeY, 16, "LIME")
         DRAW_CIRCLE(pickup.x + shakeX, pickup.y + shakeY, 8, "WHITE")
@@ -600,17 +611,17 @@ export system RenderSystem {
       }
     }
 
-    for bolt in playerBolts {
+    for bolt in ecs.playerBolts {
       DRAW_RECT(bolt.x - 4.0 + shakeX, bolt.y - 18.0 + shakeY, 8.0, 22.0, "YELLOW")
       DRAW_CIRCLE(bolt.x + shakeX, bolt.y - 16.0 + shakeY, 5, "WHITE")
     }
 
-    for bolt in enemyBolts {
+    for bolt in ecs.enemyBolts {
       DRAW_RECT(bolt.x - 5.0 + shakeX, bolt.y - 4.0 + shakeY, 10.0, 18.0, "RED")
       DRAW_CIRCLE(bolt.x + shakeX, bolt.y + 8.0 + shakeY, 4, "MAROON")
     }
 
-    for drone in drones {
+    for drone in ecs.drones {
       if drone.kind == DroneKind.SWARM {
         DRAW_RECT(drone.x - 18.0 + shakeX, drone.y - 16.0 + shakeY, 36.0, 30.0, "RED")
         DRAW_RECT(drone.x - 30.0 + shakeX, drone.y - 6.0 + shakeY, 60.0, 8.0, "MAROON")
@@ -626,7 +637,7 @@ export system RenderSystem {
       }
     }
 
-    for titan in titans {
+    for titan in ecs.titans {
       DRAW_RECT(titan.x - 86.0 + shakeX, titan.y - 40.0 + shakeY, 172.0, 88.0, "DARKPURPLE")
       DRAW_RECT(titan.x - 110.0 + shakeX, titan.y - 10.0 + shakeY, 220.0, 24.0, "PURPLE")
       DRAW_RECT(titan.x - 60.0 + shakeX, titan.y - 54.0 + shakeY, 120.0, 108.0, "BLACK")
@@ -636,7 +647,7 @@ export system RenderSystem {
       drawText("TITAN", (titan.x as int) - 40, (titan.y as int) - 94, 22, ColorHex("#FF7AF2"))
     }
 
-    for player in players {
+    for player in ecs.players {
       let blink: boolean = player.invuln > 0.0 && (Arena.frame % 6) < 3
       if blink == false {
         DRAW_RECT(player.x - 14.0 + shakeX, player.y - 10.0 + shakeY, 28.0, 48.0, "SKYBLUE")
@@ -656,8 +667,8 @@ export system RenderSystem {
     drawText("COMBO " + toString(Arena.combo), 560, 16, 22, Color(255, accentInt, 110, 255))
     drawText("PULSES " + toString(Arena.milestonePulses.length()), 768, 16, 22, ColorHex("#C98FFF"))
 
-    if players.length() > 0 {
-      let player: PlayerShip = players[0]
+    if ecs.players.length() > 0 {
+      let player: PlayerShip = ecs.players[0]
       drawText("HULL " + toString(player.hp) + "/" + toString(player.maxHp), width - 220, 16, 22, ColorHex("#FF8A6A"))
     }
 
@@ -667,8 +678,8 @@ export system RenderSystem {
       bar += 1
     }
 
-    if titans.length() > 0 {
-      let titan: Titan = titans[0]
+    if ecs.titans.length() > 0 {
+      let titan: Titan = ecs.titans[0]
       DRAW_RECT((width as float) * 0.5 - 220.0, 72.0, 440.0, 18.0, "BLACK")
       DRAW_RECT((width as float) * 0.5 - 216.0, 76.0, (titan.hp as float) * 6.0, 10.0, "RED")
       drawText("TITAN CORE", (width - measureText("TITAN CORE", 18)) / 2, 92, 18, ColorHex("#FF7AF2"))

@@ -18,7 +18,7 @@
 ## Frequently Used Native Input & Time Bindings (`src/compiler/backend/cpp/bindings.ts`)
 
 - Time: `getDeltaTime()` → `GetFrameTime()`
-- Keyboard: `keyDown("SPACE")` → `IsKeyDown(KEY_SPACE)`
+- Keyboard: `keyDown(Key.SPACE)` / `keyPressed(Key.ENTER)` / `keyReleased(Key.LEFT_SHIFT)` → `IsKeyDown(KEY_SPACE)` / `IsKeyPressed(KEY_ENTER)` / `IsKeyReleased(KEY_LEFT_SHIFT)` (`keyDown("SPACE")` literal strings still work)
 - Mouse: `mouseX()`, `mouseY()`, `mouseDown(button)`, `mouseClicked(button)`
 - Rendering: `drawText(text, x, y, fontSize, color)`, `drawModel(...)`, `drawCube(...)`, `drawSphere(...)`, `beginTextureMode(...)` / `endTextureMode()`, `beginShaderMode(...)` / `endShaderMode()`, `beginMode3D(...)` / `endMode3D()`
 

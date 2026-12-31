@@ -834,3 +834,122 @@ test("compiler accepts Color expressions in DRAW_RECT and DRAW_CIRCLE", () => {
   const invalid = compileSource("DRAW_RECT(0.0, 0.0, 10.0, 10.0, Color(1, 2, 3, 4))\nDRAW_CIRCLE(0.0, 0.0, 5.0, (1 + 2))", { emitCpp: true });
   assert.ok(invalid.diagnostics.some((d) => d.message.includes("Color expression")));
 });
+
+test("compiler supports typed Key enum with keyDown, keyPressed, and keyReleased", () => {
+  const source = [
+    "let jumpKey: Key = Key.SPACE",
+    "if keyDown(jumpKey) || keyPressed(Key.ENTER) || keyReleased(Key.LEFT_SHIFT) {",
+    "}",
+  ].join("\n");
+
+  const result = compileSource(source, { emitCpp: true });
+
+  assert.equal(
+    result.diagnostics.filter((diagnostic) => diagnostic.severity === "error").length,
+    0,
+  );
+  assert.ok(result.cpp?.includes("KeyboardKey jumpKey = KEY_SPACE;"));
+  assert.ok(result.cpp?.includes("IsKeyDown(jumpKey)"));
+  assert.ok(result.cpp?.includes("IsKeyPressed(KEY_ENTER)"));
+  assert.ok(result.cpp?.includes("IsKeyReleased(KEY_LEFT_SHIFT)"));
+
+  const invalid = compileSource("if keyDown(Key.NO_SUCH_KEY) { }", { emitCpp: false });
+  assert.ok(invalid.diagnostics.some((d) => d.severity === "error"));
+});
+
+test("compiler supports query-bundle structs as system tick parameters", () => {
+  const source = [
+    "entity Player {",
+    "  mut x: int = 0",
+    "}",
+    "entity Enemy {",
+    "  mut hp: int = 10",
+    "}",
+    "struct WorldEntities {",
+    "  players: Player[],",
+    "  enemies: Enemy[]",
+    "}",
+    "system UpdateSystem {",
+    "  tick(ecs: WorldEntities) {",
+    "    for player in ecs.players {",
+    "      player.x = player.x + 1",
+    "    }",
+    "  }",
+    "}",
+    "spawn Player",
+  ].join("\n");
+
+  const result = compileSource(source, { emitCpp: true });
+
+  assert.equal(
+    result.diagnostics.filter((diagnostic) => diagnostic.severity === "error").length,
+    0,
+  );
+  assert.ok(
+    result.cpp?.includes("auto ecs = WorldEntities{world.query<Player>(), world.query<Enemy>()};"),
+  );
+
+  const invalid = compileSource(
+    [
+      "entity Player { mut x: int = 0 }",
+      "struct Mixed { players: Player[], speed: float }",
+      "system BadSystem { tick(ecs: Mixed) { } }",
+    ].join("\n"),
+    { emitCpp: false },
+  );
+  assert.ok(
+    invalid.diagnostics.some((d) => d.message.includes("query-bundle structs")),
+  );
+});
+
+test("compiler supports break and continue inside loops and rejects them outside", () => {
+  const source = [
+    "mut i: int = 0",
+    "while i < 10 {",
+    "  i = i + 1",
+    "  if i == 3 {",
+    "    continue",
+    "  }",
+    "  if i == 7 {",
+    "    break",
+    "  }",
+    "}",
+  ].join("\n");
+
+  const result = compileSource(source, { emitCpp: true });
+
+  assert.equal(
+    result.diagnostics.filter((diagnostic) => diagnostic.severity === "error").length,
+    0,
+  );
+  assert.ok(result.cpp?.includes("continue;"));
+  assert.ok(result.cpp?.includes("break;"));
+
+  const outsideLoop = compileSource("break\ncontinue", { emitCpp: false });
+  assert.ok(outsideLoop.diagnostics.some((d) => d.message.includes("'break' can only be used inside a loop")));
+  assert.ok(outsideLoop.diagnostics.some((d) => d.message.includes("'continue' can only be used inside a loop")));
+});
+
+test("compiler supports null-coalescing operator ?? for nullable types", () => {
+  const source = [
+    "let maybeScore: int? = null",
+    "let score: int = maybeScore ?? 100",
+    "let fallback: int? = 25",
+    "let chained: int? = maybeScore ?? fallback",
+  ].join("\n");
+
+  const result = compileSource(source, { emitCpp: true });
+
+  assert.equal(
+    result.diagnostics.filter((diagnostic) => diagnostic.severity === "error").length,
+    0,
+  );
+  assert.ok(result.cpp?.includes("has_value() ? *__grimOpt"));
+  assert.ok(result.cpp?.includes("has_value() ? __grimOpt"));
+
+  const invalidLeft = compileSource("let x: int = 1 ?? 2", { emitCpp: false });
+  assert.ok(invalidLeft.diagnostics.some((d) => d.message.includes("nullable left-hand side")));
+
+  const invalidFallback = compileSource("let a: int? = null\nlet b: int = a ?? \"nope\"", { emitCpp: false });
+  assert.ok(invalidFallback.diagnostics.some((d) => d.message.includes("incompatible")));
+});

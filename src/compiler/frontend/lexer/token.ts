@@ -33,6 +33,8 @@ export enum KeywordTokenKind {
   FOR = "FOR",
   IN = "IN",
   ELSE = "ELSE",
+  BREAK = "BREAK",
+  CONTINUE = "CONTINUE",
   RETURN = "RETURN",
   AS = "AS",
   NULL = "NULL",
@@ -72,6 +74,7 @@ export enum OperatorTokenKind {
   LESS_EQUAL = "LESS_EQUAL",
   AND_AND = "AND_AND",
   OR_OR = "OR_OR",
+  QUESTION_QUESTION = "QUESTION_QUESTION",
 }
 
 export enum PunctuationTokenKind {
@@ -152,6 +155,8 @@ export const KEYWORD_TOKEN_MAP: ReadonlyMap<string, KeywordTokenKind | LiteralTo
     ["for", KeywordTokenKind.FOR],
     ["in", KeywordTokenKind.IN],
     ["else", KeywordTokenKind.ELSE],
+    ["break", KeywordTokenKind.BREAK],
+    ["continue", KeywordTokenKind.CONTINUE],
     ["return", KeywordTokenKind.RETURN],
     ["as", KeywordTokenKind.AS],
     ["null", KeywordTokenKind.NULL],
