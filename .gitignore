@@ -1,0 +1,63 @@
+# ==========================================
+# Node.js & TypeScript (The Compiler)
+# ==========================================
+node_modules/
+dist/
+npm-debug.log
+yarn-error.log
+
+# ==========================================
+# Grimoire Build Outputs (The Engine)
+# ==========================================
+# Ignore the central build directory where the compiler dumps generated files
+build/
+
+# Ignore compiled C++ native binaries
+*.exe
+*.o
+*.obj
+*.dll
+*.so
+*.dylib
+*.out
+*.app
+
+# Ignore WebAssembly targets (Emscripten)
+*.wasm
+
+# ==========================================
+# Game Data & Assets
+# ==========================================
+# Ignore persistent save states (like vanguard.save)
+*.save
+*.dat
+
+# Ignore bundled asset packs (if you implement the grim pack CLI)
+*.pak
+*.grimoire
+
+# Ignore generated C++ outputs left in example game folders
+examples/games/*.cpp
+
+# Ignore local backup archives
+*.zip
+
+# ==========================================
+# Editor & OS Configurations
+# ==========================================
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# VS Code (Ignore local workspace states, but keep shared launch/task configs)
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+!.vscode/c_cpp_properties.json

@@ -1,0 +1,20 @@
+{
+  "$schema": "./schemas/package.schema.json",
+  "name": "grimoire",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Grimoire compiler and tooling workspace.",
+  "bin": {
+    "grim": "./dist/src/cli/grim.js"
+  },
+
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node dist/tests/run-tests.js",
+    "grim": "npm run build && node dist/src/cli/grim.js"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.2"
+  }
+}
