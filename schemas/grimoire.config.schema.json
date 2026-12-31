@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Grimoire Project Configuration",
+  "description": "Configuration schema for grimoire.config.json loaded by src/compiler/common/config.ts.",
+  "type": "object",
+  "properties": {
+    "raylibPath": {
+      "type": "string",
+      "description": "Path to the Raylib installation directory, resolved relative to the project root."
+    },
+    "assetDirectory": {
+      "type": "string",
+      "default": "assets",
+      "description": "Directory containing game assets to pack into the GRIMPAK1 archive."
+    },
+    "assetArchiveName": {
+      "type": "string",
+      "default": "assets.grimoire",
+      "description": "Filename for the generated asset archive emitted beside the native binary."
+    },
+    "isDevMode": {
+      "type": "boolean",
+      "default": false,
+      "description": "Enable hot-reload host/gameplay DLL build layout by default."
+    },
+    "optimization": {
+      "type": "string",
+      "default": "-O3",
+      "description": "C++ optimization flag passed to the native compiler."
+    },
+    "cppStandard": {
+      "type": "string",
+      "default": "-std=c++20",
+      "description": "C++ language standard flag passed to the native compiler."
+    },
+    "customCompilerFlags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Extra flags appended to the C++ compiler invocation."
+    },
+    "customLinkerFlags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Extra flags appended to the linker invocation."
+    }
+  },
+  "additionalProperties": false
+}
