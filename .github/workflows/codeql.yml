@@ -1,0 +1,53 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "23 4 * * 1"
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      actions: read
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          - language: c-cpp
+            build-mode: manual
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build C++ runtime for CodeQL
+        if: matrix.language == 'c-cpp'
+        run: |
+          g++ -std=c++20 -c -I src/runtime src/runtime/grimoire_vfs.cpp -o /tmp/grimoire_vfs.o
+          if sudo apt-get update && sudo apt-get install -y --no-install-recommends libraylib-dev; then
+            g++ -std=c++20 -c -I src/runtime -I src/runtime/hot_reload src/runtime/hot_reload/gameplay_dll.cpp -o /tmp/gameplay_dll.o
+            g++ -std=c++20 -c -I src/runtime -I src/runtime/hot_reload src/runtime/hot_reload/main.cpp -o /tmp/main.o
+          fi
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"
