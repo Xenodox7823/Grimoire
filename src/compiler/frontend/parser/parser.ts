@@ -903,8 +903,8 @@ export class Parser {
     this.consumeListComma("Expected ',' after the rectangle width.");
     const height = this.parseExpression();
     this.consumeListComma("Expected ',' after the rectangle height.");
-    const color = this.parseColorArgument(
-      "Expected a Raylib color name or string after the rectangle dimensions.",
+    const colorArg = this.parseDrawColorArgument(
+      "Expected a Raylib color name, string, or color expression after the rectangle dimensions.",
     );
     this.skipSeparators();
     this.consume(
@@ -912,7 +912,7 @@ export class Parser {
       "Expected ')' after the DRAW_RECT arguments.",
     );
     this.consumeTerminator("Expected a newline after the DRAW_RECT statement.");
-    return new DrawRectStmt(keyword, x, y, width, height, color);
+    return new DrawRectStmt(keyword, x, y, width, height, colorArg.token, colorArg.expr);
   }
 
   private parseDrawCircleStatement(keyword: Token): DrawCircleStmt {
@@ -927,8 +927,8 @@ export class Parser {
     this.consumeListComma("Expected ',' after the y coordinate.");
     const radius = this.parseExpression();
     this.consumeListComma("Expected ',' after the circle radius.");
-    const color = this.parseColorArgument(
-      "Expected a Raylib color name or string after the circle radius.",
+    const colorArg = this.parseDrawColorArgument(
+      "Expected a Raylib color name, string, or color expression after the circle radius.",
     );
     this.skipSeparators();
     this.consume(
@@ -936,7 +936,49 @@ export class Parser {
       "Expected ')' after the DRAW_CIRCLE arguments.",
     );
     this.consumeTerminator("Expected a newline after the DRAW_CIRCLE statement.");
-    return new DrawCircleStmt(keyword, x, y, radius, color);
+    return new DrawCircleStmt(keyword, x, y, radius, colorArg.token, colorArg.expr);
+  }
+
+  private parseDrawColorArgument(message: string): { token: Token | undefined; expr?: Expr | undefined } {
+    if (this.check(LiteralTokenKind.STRING)) {
+      const next = this.peekNextNonSeparator();
+      if (next?.kind === PunctuationTokenKind.RIGHT_PAREN) {
+        return { token: this.advance() };
+      }
+    }
+
+    if (this.check(SpecialTokenKind.IDENTIFIER)) {
+      const currentToken = this.peek();
+      const next = this.peekNextNonSeparator();
+      if (
+        next?.kind === PunctuationTokenKind.RIGHT_PAREN &&
+        currentToken.lexeme === currentToken.lexeme.toUpperCase()
+      ) {
+        return { token: this.advance() };
+      }
+    }
+
+    if (
+      this.check(KeywordTokenKind.COLOR) ||
+      this.check(SpecialTokenKind.IDENTIFIER) ||
+      this.check(PunctuationTokenKind.LEFT_PAREN)
+    ) {
+      return { token: undefined, expr: this.parseExpression() };
+    }
+
+    throw this.error(this.peek(), message);
+  }
+
+  private peekNextNonSeparator(): Token | undefined {
+    let offset = this.current + 1;
+    while (offset < this.tokens.length) {
+      const candidate = this.tokens[offset];
+      if (candidate === undefined || candidate.kind !== SeparatorTokenKind.NEWLINE) {
+        return candidate;
+      }
+      offset += 1;
+    }
+    return undefined;
   }
 
   private parseColorArgument(message: string): Token {

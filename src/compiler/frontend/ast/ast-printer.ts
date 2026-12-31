@@ -160,7 +160,9 @@ function serializeStmt(statement: Stmt): object {
       y: serializeExpr(statement.y),
       width: serializeExpr(statement.width),
       height: serializeExpr(statement.height),
-      color: statement.color.literal ?? statement.color.lexeme,
+      color: statement.colorExpr
+        ? serializeExpr(statement.colorExpr)
+        : statement.color?.literal ?? statement.color?.lexeme ?? null,
     };
   }
 
@@ -170,7 +172,9 @@ function serializeStmt(statement: Stmt): object {
       x: serializeExpr(statement.x),
       y: serializeExpr(statement.y),
       radius: serializeExpr(statement.radius),
-      color: statement.color.literal ?? statement.color.lexeme,
+      color: statement.colorExpr
+        ? serializeExpr(statement.colorExpr)
+        : statement.color?.literal ?? statement.color?.lexeme ?? null,
     };
   }
 

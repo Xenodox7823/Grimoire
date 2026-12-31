@@ -1410,6 +1410,9 @@ export class CppGenerator {
       this.collectNativeIncludesFromExpression(statement.y, includes);
       this.collectNativeIncludesFromExpression(statement.width, includes);
       this.collectNativeIncludesFromExpression(statement.height, includes);
+      if (statement.colorExpr !== undefined) {
+        this.collectNativeIncludesFromExpression(statement.colorExpr, includes);
+      }
       return;
     }
 
@@ -1417,6 +1420,9 @@ export class CppGenerator {
       this.collectNativeIncludesFromExpression(statement.x, includes);
       this.collectNativeIncludesFromExpression(statement.y, includes);
       this.collectNativeIncludesFromExpression(statement.radius, includes);
+      if (statement.colorExpr !== undefined) {
+        this.collectNativeIncludesFromExpression(statement.colorExpr, includes);
+      }
       return;
     }
 
@@ -2386,14 +2392,20 @@ export class CppGenerator {
     }
 
     if (statement instanceof DrawRectStmt) {
+      const colorCode = statement.colorExpr !== undefined
+        ? this.emitExpression(statement.colorExpr, context)
+        : this.emitColorToken(statement.color);
       return mark([
-        `${pad}DrawRectangle((int)${this.emitExpression(statement.x, context)}, (int)${this.emitExpression(statement.y, context)}, (int)${this.emitExpression(statement.width, context)}, (int)${this.emitExpression(statement.height, context)}, ${this.emitColorToken(statement.color)});`,
+        `${pad}DrawRectangle((int)${this.emitExpression(statement.x, context)}, (int)${this.emitExpression(statement.y, context)}, (int)${this.emitExpression(statement.width, context)}, (int)${this.emitExpression(statement.height, context)}, ${colorCode});`,
       ]);
     }
 
     if (statement instanceof DrawCircleStmt) {
+      const colorCode = statement.colorExpr !== undefined
+        ? this.emitExpression(statement.colorExpr, context)
+        : this.emitColorToken(statement.color);
       return mark([
-        `${pad}DrawCircle((int)${this.emitExpression(statement.x, context)}, (int)${this.emitExpression(statement.y, context)}, (float)${this.emitExpression(statement.radius, context)}, ${this.emitColorToken(statement.color)});`,
+        `${pad}DrawCircle((int)${this.emitExpression(statement.x, context)}, (int)${this.emitExpression(statement.y, context)}, (float)${this.emitExpression(statement.radius, context)}, ${colorCode});`,
       ]);
     }
 

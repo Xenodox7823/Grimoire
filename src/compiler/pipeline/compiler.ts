@@ -519,6 +519,9 @@ function indexNodeSourcePaths(
       visitExpression(statement.x);
       visitExpression(statement.y);
       visitExpression(statement.radius);
+      if (statement.colorExpr !== undefined) {
+        visitExpression(statement.colorExpr);
+      }
       return;
     }
 
@@ -527,6 +530,9 @@ function indexNodeSourcePaths(
       visitExpression(statement.y);
       visitExpression(statement.width);
       visitExpression(statement.height);
+      if (statement.colorExpr !== undefined) {
+        visitExpression(statement.colorExpr);
+      }
       return;
     }
 

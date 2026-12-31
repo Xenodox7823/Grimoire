@@ -201,7 +201,8 @@ export class DrawRectStmt extends Stmt {
     public readonly y: Expr,
     public readonly width: Expr,
     public readonly height: Expr,
-    public readonly color: Token,
+    public readonly color: Token | undefined,
+    public readonly colorExpr?: Expr | undefined,
   ) {
     super();
   }
@@ -215,7 +216,8 @@ export class DrawCircleStmt extends Stmt {
     public readonly x: Expr,
     public readonly y: Expr,
     public readonly radius: Expr,
-    public readonly color: Token,
+    public readonly color: Token | undefined,
+    public readonly colorExpr?: Expr | undefined,
   ) {
     super();
   }

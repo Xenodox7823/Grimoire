@@ -65,6 +65,7 @@ import {
   ArrayType,
   BOOLEAN_TYPE,
   BUILTIN_NATIVE_TYPES,
+  COLOR_TYPE,
   EntityHandleType,
   ERROR_TYPE,
   FLOAT_TYPE,
@@ -1430,6 +1431,16 @@ export class SemanticAnalyzer {
         );
       }
 
+      if (statement.colorExpr !== undefined) {
+        const colorType = this.analyzeExpression(statement.colorExpr, scope);
+        if (!isSameType(colorType, COLOR_TYPE) && colorType !== ERROR_TYPE) {
+          this.report(
+            statement.keyword,
+            "DRAW_RECT expects a Color expression for its color argument.",
+          );
+        }
+      }
+
       return;
     }
 
@@ -1443,6 +1454,16 @@ export class SemanticAnalyzer {
           statement.keyword,
           "DRAW_CIRCLE expects numeric x, y, and radius expressions.",
         );
+      }
+
+      if (statement.colorExpr !== undefined) {
+        const colorType = this.analyzeExpression(statement.colorExpr, scope);
+        if (!isSameType(colorType, COLOR_TYPE) && colorType !== ERROR_TYPE) {
+          this.report(
+            statement.keyword,
+            "DRAW_CIRCLE expects a Color expression for its color argument.",
+          );
+        }
       }
 
       return;

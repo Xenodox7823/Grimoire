@@ -286,6 +286,8 @@ export const BUILTIN_NATIVE_TYPES: ReadonlyMap<string, NamedType> = new Map<
   ["RayCollision", RAY_COLLISION_TYPE],
   ["Material", MATERIAL_TYPE],
   ["MaterialMap", MATERIAL_MAP_TYPE],
+  ["Light", LIGHT_TYPE],
+  ["AudioBus", AUDIO_BUS_TYPE],
 ]);
 
 export function isNamedType(type: GrimoireType): type is NamedType {
