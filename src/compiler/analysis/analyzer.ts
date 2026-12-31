@@ -1360,14 +1360,22 @@ export class SemanticAnalyzer extends ExpressionAnalyzer {
 
     if (statement instanceof BreakStmt) {
       if (this.loopDepth === 0) {
-        this.report(statement.keyword, "'break' can only be used inside a loop.");
+        this.report(
+          statement.keyword,
+          "'break' can only be used inside a loop.",
+          "Move 'break' inside a 'while' or 'for' loop.",
+        );
       }
       return;
     }
 
     if (statement instanceof ContinueStmt) {
       if (this.loopDepth === 0) {
-        this.report(statement.keyword, "'continue' can only be used inside a loop.");
+        this.report(
+          statement.keyword,
+          "'continue' can only be used inside a loop.",
+          "Move 'continue' inside a 'while' or 'for' loop.",
+        );
       }
       return;
     }
@@ -1379,8 +1387,13 @@ export class SemanticAnalyzer extends ExpressionAnalyzer {
 
     if (statement instanceof MatchStmt) {
       const subjectType = this.analyzeExpression(statement.subject, scope);
+      const coveredEnumMembers = new Set<string>();
+      let hasWildcard = false;
+
       for (const arm of statement.arms) {
-        if (arm.pattern !== null) {
+        if (arm.pattern === null) {
+          hasWildcard = true;
+        } else {
           const patternType = this.analyzeExpression(arm.pattern, scope);
           if (
             !isAssignable(subjectType, patternType) &&
@@ -1389,10 +1402,31 @@ export class SemanticAnalyzer extends ExpressionAnalyzer {
             this.report(
               statement.keyword,
               `Match pattern '${patternType.displayName}' is incompatible with subject '${subjectType.displayName}'.`,
+              `Use a pattern of type '${subjectType.displayName}' or a wildcard '_ => { ... }'.`,
             );
+          }
+          if (
+            subjectType instanceof NamedType &&
+            subjectType.kind === "enum" &&
+            arm.pattern instanceof GetExpr
+          ) {
+            coveredEnumMembers.add(arm.pattern.name.lexeme);
           }
         }
         this.analyzeStatements(arm.body.statements, new Environment<SymbolInfo>(scope));
+      }
+
+      if (!hasWildcard && subjectType instanceof NamedType && subjectType.kind === "enum") {
+        const missing = Array.from(subjectType.fields.keys()).filter(
+          (name) => !coveredEnumMembers.has(name),
+        );
+        if (missing.length > 0 && missing.length <= 8) {
+          this.warn(
+            statement.keyword,
+            `Non-exhaustive match on enum '${subjectType.name}': missing ${missing.map((m) => `${subjectType.name}.${m}`).join(", ")}.`,
+            "Add the missing enum variant arms or a wildcard '_ => { ... }' arm.",
+          );
+        }
       }
       return;
     }

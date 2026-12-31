@@ -52,3 +52,45 @@ test "parse_grimpak_header accepts valid GRIMPAK1 v1 header and rejects bad magi
     let rejected = try parse_grimpak_header(bad.view_of())
     assert rejected.is_err()
 }
+
+priv fn push_inst(mut b: std.bytes.Bytes, op: u8, operand: u32) {
+    b.push_byte(op)
+    b.push_byte(0)
+    b.push_u16_le(0)
+    b.push_u32_le(operand)
+}
+
+test "sandboxed Blood VM executes arithmetic, host calls, and traps out-of-gas loops" {
+    let b = std.bytes.Bytes.new()
+    b.push_str("GRIMPAK")
+    b.clear()
+    b.push_str("GRIMVM01")
+    b.push_u32_le(1)
+    b.push_u32_le(7)
+    push_inst(mut b, 1, 20)
+    push_inst(mut b, 1, 22)
+    push_inst(mut b, 2, 0)
+    push_inst(mut b, 10, 0)
+    push_inst(mut b, 13, 0)
+    push_inst(mut b, 1, 7)
+    push_inst(mut b, 255, 0)
+
+    let prog = decode_vm_program(b.view_of())?
+    let vm = new_vm()
+    let host = new_host()
+    run_vm(mut vm, mut host, prog.view_of(), 100)?
+    assert vm.locals[0] == 42
+    assert host.draws.len() == 1
+
+    let loop_b = std.bytes.Bytes.new()
+    loop_b.push_str("GRIMVM01")
+    loop_b.push_u32_le(1)
+    loop_b.push_u32_le(1)
+    push_inst(mut loop_b, 11, 0)
+    let loop_prog = decode_vm_program(loop_b.view_of())?
+    let vm2 = new_vm()
+    let host2 = new_host()
+    let gas_err = try run_vm(mut vm2, mut host2, loop_prog.view_of(), 10)
+    assert gas_err.is_err()
+    assert vm2.gas_used == 10
+}

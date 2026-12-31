@@ -610,7 +610,11 @@ export abstract class AnalyzerBase {
     return undefined;
   }
 
-  protected report(token: { line: number; column: number }, message: string): void {
+  protected report(
+    token: { line: number; column: number },
+    message: string,
+    hint?: string,
+  ): void {
     this.diagnostics.report(
       "analyzer",
       token.line,
@@ -618,6 +622,23 @@ export abstract class AnalyzerBase {
       message,
       "error",
       this.currentSourcePath,
+      hint,
+    );
+  }
+
+  protected warn(
+    token: { line: number; column: number },
+    message: string,
+    hint?: string,
+  ): void {
+    this.diagnostics.report(
+      "analyzer",
+      token.line,
+      token.column,
+      message,
+      "warning",
+      this.currentSourcePath,
+      hint,
     );
   }
 }

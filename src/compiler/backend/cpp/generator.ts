@@ -98,6 +98,7 @@ type FrameStmt = Stmt;
 
 interface CppGeneratorOptions {
   readonly isDevMode?: boolean;
+  readonly checkedMath?: boolean;
 }
 
 const USER_NAMESPACE = "grim_user";
@@ -1357,7 +1358,27 @@ export class CppGenerator {
         return `([&]() { auto ${tempName} = ${left}; return ${tempName}.has_value() ? ${valueExpr} : (${right}); }())`;
       }
 
-      return `(${this.emitExpression(expression.left, context)} ${expression.operator.lexeme} ${this.emitExpression(expression.right, context)})`;
+      const leftType = this.analyzed.getType(expression.left);
+      const rightType = this.analyzed.getType(expression.right);
+      const leftExpr = this.emitExpression(expression.left, context);
+      const rightExpr = this.emitExpression(expression.right, context);
+
+      if (this.options.checkedMath && leftType === INT_TYPE && rightType === INT_TYPE) {
+        switch (expression.operator.kind) {
+          case OperatorTokenKind.PLUS:
+            return `grimoire::checked_add(${leftExpr}, ${rightExpr})`;
+          case OperatorTokenKind.MINUS:
+            return `grimoire::checked_sub(${leftExpr}, ${rightExpr})`;
+          case OperatorTokenKind.STAR:
+            return `grimoire::checked_mul(${leftExpr}, ${rightExpr})`;
+          case OperatorTokenKind.SLASH:
+            return `grimoire::checked_div(${leftExpr}, ${rightExpr})`;
+          default:
+            break;
+        }
+      }
+
+      return `(${leftExpr} ${expression.operator.lexeme} ${rightExpr})`;
     }
 
     if (expression instanceof RollExpr) {

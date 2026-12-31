@@ -8,6 +8,7 @@ export interface Diagnostic {
   readonly column: number;
   readonly message: string;
   readonly filePath?: string | undefined;
+  readonly hint?: string | undefined;
 }
 
 export interface DiagnosticFormatOptions {
@@ -25,6 +26,7 @@ export class DiagnosticBag {
     message: string,
     severity: DiagnosticSeverity = "error",
     filePath?: string,
+    hint?: string,
   ): void {
     this.diagnostics.push({
       source,
@@ -33,6 +35,7 @@ export class DiagnosticBag {
       column,
       message,
       filePath,
+      hint,
     });
   }
 
@@ -66,7 +69,11 @@ export function formatDiagnostic(
   }
 
   const caretPadding = " ".repeat(Math.max(0, diagnostic.column - 1));
-  return [header, sourceLine, `${caretPadding}^`].join("\n");
+  const lines = [header, sourceLine, `${caretPadding}^`];
+  if (diagnostic.hint !== undefined && diagnostic.hint.length > 0) {
+    lines.push(`  hint: ${diagnostic.hint}`);
+  }
+  return lines.join("\n");
 }
 
 function getSourceLine(sourceText: string, line: number): string | undefined {

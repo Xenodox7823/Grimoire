@@ -114,6 +114,15 @@ export function registerCoreBindings(bindings: Map<string, NativeBindingHandler[
     ["getFPS"],
     createNativeBinding([], INT_TYPE, () => "GetFPS()"),
   );
+  registerBinding(
+    bindings,
+    ["setRngSeed"],
+    createNativeBinding(
+      [INT_TYPE],
+      VOID_TYPE,
+      (args) => `grimoire::set_rng_seed((int)${args[0] ?? "0"})`,
+    ),
+  );
 
   registerBinding(
     bindings,

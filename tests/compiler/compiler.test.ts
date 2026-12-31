@@ -1042,3 +1042,52 @@ test("compiler supports defer RAII guards and match statements", () => {
   );
   assert.ok(mismatch.diagnostics.some((d) => d.message.includes("incompatible")));
 });
+
+test("compiler emits checked arithmetic, RNG seed, diagnostic hints, and exhaustive match warning", () => {
+  const checked = compileSource("let a: int = 1 + 2 * 3\nsetRngSeed(42)", {
+    emitCpp: true,
+    checkedMath: true,
+  });
+  assert.equal(checked.diagnostics.filter((d) => d.severity === "error").length, 0);
+  assert.ok(checked.cpp?.includes("grimoire::checked_add("));
+  assert.ok(checked.cpp?.includes("grimoire::checked_mul("));
+  assert.ok(checked.cpp?.includes("grimoire::set_rng_seed((int)42);"));
+
+  const nonExhaustive = compileSource(
+    "enum State { A, B, C }\nfn f(s: State) { match s { State.A => { } } }",
+    { emitCpp: false },
+  );
+  const warning = nonExhaustive.diagnostics.find((d) => d.severity === "warning");
+  assert.ok(warning !== undefined);
+  assert.ok(warning.message.includes("State.B"));
+  assert.ok(warning.hint !== undefined && warning.hint.length > 0);
+});
+
+test("Option A (.grim -> .blood) backend emits valid Blood structs, enums, and functions", () => {
+  const source = [
+    "enum Phase { MENU, PLAY }",
+    "entity Player { mut hp: int = 100 }",
+    "fn add(a: int, b: int): int { return a + b }",
+  ].join("\n");
+
+  const result = compileSource(source, { emitBlood: true });
+  assert.equal(result.diagnostics.filter((d) => d.severity === "error").length, 0);
+  assert.ok(result.blood?.includes("pub enum Phase"));
+  assert.ok(result.blood?.includes("pub struct Player"));
+  assert.ok(result.blood?.includes("pub fn add(a: i64, b: i64) -> i64"));
+});
+
+test("Option B (.grim -> GRIMVM01) bytecode emitter produces valid binary image", () => {
+  const source = [
+    "let a: int = 20",
+    "let b: int = 22",
+    "let sum: int = a + b",
+  ].join("\n");
+
+  const result = compileSource(source, { emitBytecode: true });
+  assert.equal(result.diagnostics.filter((d) => d.severity === "error").length, 0);
+  assert.ok(result.bytecode !== undefined);
+  const magic = Buffer.from(result.bytecode.slice(0, 8)).toString("ascii");
+  assert.equal(magic, "GRIMVM01");
+  assert.ok(result.bytecode.byteLength >= 16 + 8);
+});

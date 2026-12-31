@@ -11,4 +11,6 @@ export * from "./analysis/analyzer";
 export * from "./analysis/types";
 export * from "./backend/builder";
 export * from "./backend/cpp/generator";
+export * from "./backend/blood/generator";
+export * from "./backend/bytecode/emitter";
 export * from "./pipeline/compiler";

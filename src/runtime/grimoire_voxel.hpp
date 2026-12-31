@@ -46,7 +46,10 @@ class VoxelWorld {
     std::array<std::uint8_t, kBlockCount> blocks{};
     std::vector<FaceVertex> opaqueVerts{};
     std::vector<FaceVertex> waterVerts{};
-    std::vector<FaceVertex> greedyVerts{};
+    Mesh opaqueMesh{};
+    Mesh waterMesh{};
+    bool opaqueUploaded{false};
+    bool waterUploaded{false};
     int quadCount{0};
     int greedyQuadCount{0};
     bool dirty{true};
@@ -89,13 +92,20 @@ class VoxelWorld {
   }
 
   ~VoxelWorld() {
-    if (atlasLoaded_) {
+    UnloadAllMeshes();
+    if (materialLoaded_ && IsWindowReady()) {
+      atlasMat_.maps[MATERIAL_MAP_DIFFUSE].texture = Texture2D{};
+      UnloadMaterial(atlasMat_);
+      materialLoaded_ = false;
+    }
+    if (atlasLoaded_ && IsWindowReady()) {
       UnloadTexture(atlas_);
       atlasLoaded_ = false;
     }
   }
 
   void Reset() {
+    UnloadAllMeshes();
     chunks_.clear();
     lastHit_ = false;
     hitX_ = hitY_ = hitZ_ = 0;
@@ -260,6 +270,7 @@ class VoxelWorld {
       loaded.emplace(std::make_pair(cx, cz), std::move(chunk));
     }
 
+    UnloadAllMeshes();
     chunks_ = std::move(loaded);
     lastHit_ = false;
     return true;
@@ -274,11 +285,14 @@ class VoxelWorld {
       return false;
     }
     SetTextureFilter(tex, TEXTURE_FILTER_POINT);
+    SetTextureWrap(tex, TEXTURE_WRAP_CLAMP);
     if (atlasLoaded_) {
       UnloadTexture(atlas_);
     }
     atlas_ = tex;
     atlasLoaded_ = true;
+    EnsureMaterial();
+    atlasMat_.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_;
     return true;
   }
 
@@ -331,14 +345,16 @@ class VoxelWorld {
 
   void Draw(float playerX, float playerY, float playerZ, float maxDistance) {
     EnsureProceduralAtlas();
+    EnsureMaterial();
     const float maxDistSq = maxDistance * maxDistance;
     (void)playerY;
+    const Matrix identity{
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f};
 
-    // Opaque textured pass using crisp pixel-art atlas.
-    if (atlasLoaded_) {
-      rlSetTexture(atlas_.id);
-    }
-    rlBegin(RL_TRIANGLES);
+    // Ensure every visible chunk has an up-to-date GPU mesh.
     for (auto& [_, chunk] : chunks_) {
       const float centerX = static_cast<float>(chunk.cx * kChunkSizeX) + kChunkSizeX * 0.5f;
       const float centerZ = static_cast<float>(chunk.cz * kChunkSizeZ) + kChunkSizeZ * 0.5f;
@@ -349,44 +365,111 @@ class VoxelWorld {
       }
       if (chunk.dirty) {
         RebuildChunk(chunk);
-      }
-      for (const FaceVertex& v : chunk.opaqueVerts) {
-        rlColor4ub(v.r, v.g, v.b, v.a);
-        rlTexCoord2f(v.u, v.v);
-        rlVertex3f(v.x, v.y, v.z);
+        UploadChunkMeshes(chunk);
+      } else if ((!chunk.opaqueUploaded && !chunk.opaqueVerts.empty()) ||
+                 (!chunk.waterUploaded && !chunk.waterVerts.empty())) {
+        UploadChunkMeshes(chunk);
       }
     }
-    rlEnd();
 
-    // Water pass (semi-transparent)
-    BeginBlendMode(BLEND_ALPHA);
-    rlBegin(RL_TRIANGLES);
+    // Opaque textured GPU VBO pass using DrawMesh (guaranteed texture bind & fast!).
     for (auto& [_, chunk] : chunks_) {
+      if (!chunk.opaqueUploaded) continue;
       const float centerX = static_cast<float>(chunk.cx * kChunkSizeX) + kChunkSizeX * 0.5f;
       const float centerZ = static_cast<float>(chunk.cz * kChunkSizeZ) + kChunkSizeZ * 0.5f;
       const float dx = centerX - playerX;
       const float dz = centerZ - playerZ;
-      if (dx * dx + dz * dz > maxDistSq + 360.0f) {
-        continue;
-      }
-      for (const FaceVertex& v : chunk.waterVerts) {
-        rlColor4ub(v.r, v.g, v.b, v.a);
-        rlTexCoord2f(v.u, v.v);
-        rlVertex3f(v.x, v.y, v.z);
-      }
+      if (dx * dx + dz * dz > maxDistSq + 360.0f) continue;
+      DrawMesh(chunk.opaqueMesh, atlasMat_, identity);
     }
-    rlEnd();
+
+    // Translucent water pass
+    BeginBlendMode(BLEND_ALPHA);
+    for (auto& [_, chunk] : chunks_) {
+      if (!chunk.waterUploaded) continue;
+      const float centerX = static_cast<float>(chunk.cx * kChunkSizeX) + kChunkSizeX * 0.5f;
+      const float centerZ = static_cast<float>(chunk.cz * kChunkSizeZ) + kChunkSizeZ * 0.5f;
+      const float dx = centerX - playerX;
+      const float dz = centerZ - playerZ;
+      if (dx * dx + dz * dz > maxDistSq + 360.0f) continue;
+      DrawMesh(chunk.waterMesh, atlasMat_, identity);
+    }
     EndBlendMode();
-    rlSetTexture(0);
   }
 
  private:
   std::map<std::pair<int, int>, Chunk> chunks_{};
   Texture2D atlas_{};
+  Material atlasMat_{};
   bool atlasLoaded_{false};
+  bool materialLoaded_{false};
   bool lastHit_{false};
   int hitX_{0}, hitY_{0}, hitZ_{0};
   int placeX_{0}, placeY_{0}, placeZ_{0};
+
+  void UnloadChunkMeshes(Chunk& chunk) {
+    if (IsWindowReady()) {
+      if (chunk.opaqueUploaded) UnloadMesh(chunk.opaqueMesh);
+      if (chunk.waterUploaded) UnloadMesh(chunk.waterMesh);
+    }
+    chunk.opaqueMesh = Mesh{};
+    chunk.waterMesh = Mesh{};
+    chunk.opaqueUploaded = false;
+    chunk.waterUploaded = false;
+  }
+
+  void UnloadAllMeshes() {
+    for (auto& [_, chunk] : chunks_) {
+      UnloadChunkMeshes(chunk);
+    }
+  }
+
+  static Mesh BuildGpuMesh(const std::vector<FaceVertex>& verts) {
+    Mesh mesh{};
+    const int vertCount = static_cast<int>(verts.size());
+    mesh.vertexCount = vertCount;
+    mesh.triangleCount = vertCount / 3;
+    mesh.vertices = static_cast<float*>(MemAlloc(static_cast<unsigned int>(vertCount * 3 * sizeof(float))));
+    mesh.texcoords = static_cast<float*>(MemAlloc(static_cast<unsigned int>(vertCount * 2 * sizeof(float))));
+    mesh.colors = static_cast<unsigned char*>(MemAlloc(static_cast<unsigned int>(vertCount * 4 * sizeof(unsigned char))));
+    for (int i = 0; i < vertCount; ++i) {
+      const FaceVertex& v = verts[static_cast<std::size_t>(i)];
+      mesh.vertices[i * 3 + 0] = v.x;
+      mesh.vertices[i * 3 + 1] = v.y;
+      mesh.vertices[i * 3 + 2] = v.z;
+      mesh.texcoords[i * 2 + 0] = v.u;
+      mesh.texcoords[i * 2 + 1] = v.v;
+      mesh.colors[i * 4 + 0] = v.r;
+      mesh.colors[i * 4 + 1] = v.g;
+      mesh.colors[i * 4 + 2] = v.b;
+      mesh.colors[i * 4 + 3] = v.a;
+    }
+    UploadMesh(&mesh, false);
+    return mesh;
+  }
+
+  void UploadChunkMeshes(Chunk& chunk) {
+    if (!IsWindowReady()) return;
+    UnloadChunkMeshes(chunk);
+    if (!chunk.opaqueVerts.empty()) {
+      chunk.opaqueMesh = BuildGpuMesh(chunk.opaqueVerts);
+      chunk.opaqueUploaded = true;
+    }
+    if (!chunk.waterVerts.empty()) {
+      chunk.waterMesh = BuildGpuMesh(chunk.waterVerts);
+      chunk.waterUploaded = true;
+    }
+  }
+
+  void EnsureMaterial() {
+    if (materialLoaded_ || !IsWindowReady()) return;
+    atlasMat_ = LoadMaterialDefault();
+    if (atlasLoaded_) {
+      atlasMat_.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_;
+    }
+    atlasMat_.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
+    materialLoaded_ = true;
+  }
 
   static int FloorDiv(int a, int b) {
     int q = a / b;
@@ -512,7 +595,11 @@ class VoxelWorld {
     img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
     atlas_ = LoadTextureFromImage(img);
     SetTextureFilter(atlas_, TEXTURE_FILTER_POINT);
+    SetTextureWrap(atlas_, TEXTURE_WRAP_CLAMP);
     atlasLoaded_ = (atlas_.id != 0);
+    if (materialLoaded_ && atlasLoaded_) {
+      atlasMat_.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_;
+    }
   }
 
   static int TileForBlockFace(std::uint8_t id, int face) {

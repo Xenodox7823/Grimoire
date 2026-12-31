@@ -1,0 +1,208 @@
+namespace grimoire_engine
+
+pub enum VmError {
+    BadHeader,
+    UnsupportedVersion,
+    OutOfGas,
+    StackUnderflow,
+    BadLocalSlot,
+    BadJumpTarget,
+    DivByZero,
+}
+
+@derive(Copy)
+pub struct VmInst {
+    pub opcode: u8,
+    pub operand: i64,
+}
+
+pub struct VmState {
+    pub stack: Vec<i64>,
+    pub locals: Vec<i64>,
+    pub gas_used: u64,
+}
+
+pub fn new_vm() -> VmState {
+    let locals: Vec<i64> = Vec.filled(64, 0)
+    VmState { stack: [], locals, gas_used: 0 }
+}
+
+priv fn read_vm_u32_le(bytes: [u8], offset: u64) -> u32 {
+    let b0 = bytes[offset].to_u32()
+    let b1 = bytes[offset + 1].to_u32()
+    let b2 = bytes[offset + 2].to_u32()
+    let b3 = bytes[offset + 3].to_u32()
+    b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+}
+
+priv fn read_vm_i32_le(bytes: [u8], offset: u64) -> i64 {
+    let u = read_vm_u32_le(bytes, offset)
+    if (u >= 2147483648) {
+        u.to_i64() - 4294967296
+    } else {
+        u.to_i64()
+    }
+}
+
+/// Decodes a `GRIMVM01` bytecode image emitted by `src/compiler/backend/bytecode/emitter.ts`.
+pub fn decode_vm_program(bytes: [u8]) -> Vec<VmInst> fails { VmError } {
+    if (bytes.len() < 16) {
+        fail .BadHeader
+    }
+    // "GRIMVM01"
+    if (bytes[0] != 71 || bytes[1] != 82 || bytes[2] != 73 || bytes[3] != 77 ||
+        bytes[4] != 86 || bytes[5] != 77 || bytes[6] != 48 || bytes[7] != 49) {
+        fail .BadHeader
+    }
+    let version = read_vm_u32_le(bytes, 8)
+    if (version != 1) {
+        fail .UnsupportedVersion
+    }
+    let count = read_vm_u32_le(bytes, 12).to_u64()
+    if (bytes.len() < 16 + count * 8) {
+        fail .BadHeader
+    }
+    let out: Vec<VmInst> = []
+    for i in 0..count {
+        let base = 16 + i * 8
+        out.push(VmInst {
+            opcode: bytes[base],
+            operand: read_vm_i32_le(bytes, base + 4),
+        })
+    }
+    out
+}
+
+priv fn vm_pop(mut vm: VmState) -> i64 fails { VmError } {
+    vm.stack.pop() catch { NotFound { .. } => fail .StackUnderflow }
+}
+
+/// Executes a decoded `GRIMVM01` program in a sandboxed, gas-metered VM.
+/// Zero FFI, zero filesystem, zero host crashes on malicious mod scripts.
+pub fn run_vm(
+    mut vm: VmState,
+    mut host: EngineHost,
+    program: [VmInst],
+    gas_limit: u64,
+) fails { VmError } {
+    let pc: u64 = 0
+    while (pc < program.len()) {
+        if (vm.gas_used >= gas_limit) {
+            fail .OutOfGas
+        }
+        vm.gas_used += 1
+        let inst = program[pc]
+        let op = inst.opcode
+        if (op == 1) {
+            // PUSH_INT
+            vm.stack.push(inst.operand)
+            pc += 1
+        } else if (op == 2) {
+            // ADD
+            let b = vm_pop(mut vm)?
+            let a = vm_pop(mut vm)?
+            vm.stack.push(a + b)
+            pc += 1
+        } else if (op == 3) {
+            // SUB
+            let b = vm_pop(mut vm)?
+            let a = vm_pop(mut vm)?
+            vm.stack.push(a - b)
+            pc += 1
+        } else if (op == 4) {
+            // MUL
+            let b = vm_pop(mut vm)?
+            let a = vm_pop(mut vm)?
+            vm.stack.push(a * b)
+            pc += 1
+        } else if (op == 5) {
+            // DIV
+            let b = vm_pop(mut vm)?
+            let a = vm_pop(mut vm)?
+            if (b == 0) {
+                fail .DivByZero
+            }
+            vm.stack.push(a / b)
+            pc += 1
+        } else if (op == 6) {
+            // CMP_EQ
+            let b = vm_pop(mut vm)?
+            let a = vm_pop(mut vm)?
+            vm.stack.push(if (a == b) { 1 } else { 0 })
+            pc += 1
+        } else if (op == 7) {
+            // CMP_LT
+            let b = vm_pop(mut vm)?
+            let a = vm_pop(mut vm)?
+            vm.stack.push(if (a < b) { 1 } else { 0 })
+            pc += 1
+        } else if (op == 8) {
+            // CMP_GT
+            let b = vm_pop(mut vm)?
+            let a = vm_pop(mut vm)?
+            vm.stack.push(if (a > b) { 1 } else { 0 })
+            pc += 1
+        } else if (op == 9) {
+            // LOAD_LOCAL
+            if (inst.operand < 0 || inst.operand.to_u64() >= vm.locals.len()) {
+                fail .BadLocalSlot
+            }
+            vm.stack.push(vm.locals[inst.operand.to_u64()])
+            pc += 1
+        } else if (op == 10) {
+            // STORE_LOCAL
+            if (inst.operand < 0 || inst.operand.to_u64() >= vm.locals.len()) {
+                fail .BadLocalSlot
+            }
+            let val = vm_pop(mut vm)?
+            vm.locals[inst.operand.to_u64()] = val
+            pc += 1
+        } else if (op == 11) {
+            // JMP
+            if (inst.operand < 0 || inst.operand.to_u64() >= program.len()) {
+                fail .BadJumpTarget
+            }
+            pc = inst.operand.to_u64()
+        } else if (op == 12) {
+            // JMP_IF_FALSE
+            let cond = vm_pop(mut vm)?
+            if (cond == 0) {
+                if (inst.operand < 0 || inst.operand.to_u64() >= program.len()) {
+                    fail .BadJumpTarget
+                }
+                pc = inst.operand.to_u64()
+            } else {
+                pc += 1
+            }
+        } else if (op == 13) {
+            // HOST_DRAW_RECT
+            record_rect(mut host)
+            pc += 1
+        } else if (op == 14) {
+            // HOST_DRAW_CIRCLE
+            record_circle(mut host)
+            pc += 1
+        } else if (op == 15) {
+            // HOST_KEY_DOWN
+            let key = vm_pop(mut vm)?
+            let down = is_key_down(host, key.to_u32())
+            vm.stack.push(if (down) { 1 } else { 0 })
+            pc += 1
+        } else if (op == 16) {
+            // HOST_SPAWN
+            let type_id = vm_pop(mut vm)?
+            let handle = spawn_entity(mut host, type_id.to_u32())
+            vm.stack.push(handle.index.to_i64())
+            pc += 1
+        } else if (op == 17) {
+            // POP
+            let _ = vm_pop(mut vm)?
+            pc += 1
+        } else if (op == 255) {
+            // HALT
+            return
+        } else {
+            return
+        }
+    }
+}

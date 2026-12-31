@@ -173,6 +173,38 @@ function runCompile(
 ): void {
   const resolvedInputPath = resolve(inputPath);
   const source = readSource(resolvedInputPath);
+  const targetFlagIndex = args.indexOf("--target");
+  const target = targetFlagIndex >= 0 ? (args[targetFlagIndex + 1] ?? "cpp") : "cpp";
+  const checkedMath = args.includes("--checked-math");
+
+  if (target === "blood" || target === "vm") {
+    const outFlagIndex = args.indexOf("-o");
+    const defaultExt = target === "blood" ? ".blood" : ".grimvm";
+    const outPath = resolve(
+      outFlagIndex >= 0 && args[outFlagIndex + 1] !== undefined
+        ? (args[outFlagIndex + 1] as string)
+        : `build/${parse(resolvedInputPath).name}${defaultExt}`,
+    );
+    const result = compileSource(source, {
+      sourcePath: resolvedInputPath,
+      emitBlood: target === "blood",
+      emitBytecode: target === "vm",
+    });
+    printDiagnostics(result.diagnostics, source, resolvedInputPath);
+    if (result.diagnostics.some((d) => d.severity === "error")) {
+      process.exitCode = 1;
+      return;
+    }
+    mkdirSync(dirname(outPath), { recursive: true });
+    if (target === "blood" && result.blood !== undefined) {
+      writeFileSync(outPath, result.blood, "utf8");
+    } else if (target === "vm" && result.bytecode !== undefined) {
+      writeFileSync(outPath, result.bytecode);
+    }
+    console.log(`Wrote ${outPath}`);
+    return;
+  }
+
   const options = resolveCompileOptions(inputPath, args);
   if (options.watchMode) {
     throw new Error("Use 'grim build --watch --dev' for gameplay DLL hot-reload recompiles.");
@@ -187,6 +219,7 @@ function runCompile(
     emitCpp: true,
     sourcePath: resolvedInputPath,
     isDevMode: config.isDevMode,
+    checkedMath,
   });
   printDiagnostics(result.diagnostics, source, resolvedInputPath);
 
@@ -831,7 +864,7 @@ function printUsage(): void {
   console.error("  npm run grim -- scan <file.grim>");
   console.error("  npm run grim -- ast <file.grim>");
   console.error("  npm run grim -- check <file.grim>");
-  console.error("  npm run grim -- compile <file.grim> [-o output.cpp] [--build] [--dev]");
+  console.error("  npm run grim -- compile <file.grim> [-o output] [--target cpp|blood|vm] [--checked-math] [--build] [--dev]");
   console.error("  npm run grim -- build <file.grim> [-o output.exe] [--cpp-out output.cpp] [--dev] [--watch]");
   console.error("  npm run grim -- run <file.grim> [-o output.exe] [--cpp-out output.cpp] [--dev]");
   console.error("  npm run grim -- <file.grim>  # shorthand for scan");

@@ -57,10 +57,15 @@ import type { Token } from "../frontend/lexer/token";
 import { Parser, type ParseResult } from "../frontend/parser/parser";
 import { SemanticAnalyzer, type AnalyzedProgram } from "../analysis/analyzer";
 import { CppGenerator } from "../backend/cpp/generator";
+import { BloodGenerator } from "../backend/blood/generator";
+import { BytecodeEmitter } from "../backend/bytecode/emitter";
 import { getStdlibExportNames, isStdlibModulePath } from "../stdlib";
 
 export interface CompileOptions {
   readonly emitCpp?: boolean;
+  readonly emitBlood?: boolean;
+  readonly emitBytecode?: boolean;
+  readonly checkedMath?: boolean;
   readonly sourcePath?: string;
   readonly isDevMode?: boolean;
 }
@@ -87,6 +92,8 @@ export interface CompilationResult {
   readonly diagnostics: readonly Diagnostic[];
   readonly analyzedProgram?: AnalyzedProgram;
   readonly cpp?: string;
+  readonly blood?: string;
+  readonly bytecode?: Uint8Array;
   readonly moduleGraph?: ModuleGraph | undefined;
 }
 
@@ -161,7 +168,7 @@ export function compileSource(
   });
   const diagnostics = [...syntaxDiagnostics, ...analyzedProgram.diagnostics];
 
-  if (options.emitCpp !== true || analyzedProgram.hasErrors()) {
+  if (analyzedProgram.hasErrors()) {
     return {
       tokens: parseOnlyResult.tokens,
       program: parseOnlyResult.program,
@@ -171,15 +178,27 @@ export function compileSource(
     };
   }
 
-  const cpp = new CppGenerator(
-    options.isDevMode === undefined ? {} : { isDevMode: options.isDevMode },
-  ).generate(analyzedProgram);
+  const cpp = options.emitCpp === true
+    ? new CppGenerator({
+        ...(options.isDevMode === undefined ? {} : { isDevMode: options.isDevMode }),
+        ...(options.checkedMath === undefined ? {} : { checkedMath: options.checkedMath }),
+      }).generate(analyzedProgram)
+    : undefined;
+  const blood = options.emitBlood === true
+    ? new BloodGenerator().generate(analyzedProgram)
+    : undefined;
+  const bytecode = options.emitBytecode === true
+    ? new BytecodeEmitter().emit(analyzedProgram)
+    : undefined;
+
   return {
     tokens: parseOnlyResult.tokens,
     program: parseOnlyResult.program,
     diagnostics,
     analyzedProgram,
-    cpp,
+    ...(cpp === undefined ? {} : { cpp }),
+    ...(blood === undefined ? {} : { blood }),
+    ...(bytecode === undefined ? {} : { bytecode }),
     moduleGraph: parseOnlyResult.moduleGraph,
   };
 }
