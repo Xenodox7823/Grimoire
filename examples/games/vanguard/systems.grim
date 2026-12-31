@@ -1,0 +1,685 @@
+import { Arena, DroneKind, GamePhase, PickupKind, SaveVault, clampf, circleHit, grantKill, screenMidX } from "./world.grim"
+import { BurstParticle, EnemyBolt, EnemyDrone, PickupOrb, PlasmaBolt, PlayerShip, Shockwave, Titan } from "./entities.grim"
+import { damagePlayer, deployDrone, emitBurst, emitShockwave, spawnEnemyShard, spawnPickupOrb, spawnPlayerBolt, spawnPlayerCore, spawnTitanCore } from "./gameplay.grim"
+
+fn clearBattlefield(players: PlayerShip[], drones: EnemyDrone[], titans: Titan[], playerBolts: PlasmaBolt[], enemyBolts: EnemyBolt[], pickups: PickupOrb[], particles: BurstParticle[], waves: Shockwave[]) {
+  for player in players {
+    DESTROY player
+  }
+
+  for drone in drones {
+    DESTROY drone
+  }
+
+  for titan in titans {
+    DESTROY titan
+  }
+
+  for bolt in playerBolts {
+    DESTROY bolt
+  }
+
+  for bolt in enemyBolts {
+    DESTROY bolt
+  }
+
+  for pickup in pickups {
+    DESTROY pickup
+  }
+
+  for particle in particles {
+    DESTROY particle
+  }
+
+  for wave in waves {
+    DESTROY wave
+  }
+}
+
+fn startRun(players: PlayerShip[], drones: EnemyDrone[], titans: Titan[], playerBolts: PlasmaBolt[], enemyBolts: EnemyBolt[], pickups: PickupOrb[], particles: BurstParticle[], waves: Shockwave[]) {
+  clearBattlefield(players, drones, titans, playerBolts, enemyBolts, pickups, particles, waves)
+  Arena.resetRun()
+  spawnPlayerCore()
+}
+
+fn firePlayerBurst(player: PlayerShip) {
+  let bonus: int = Arena.overdrive as int
+  let baseDamage: int = 1 + (bonus / 2)
+  spawnPlayerBolt(player.x - 14.0, player.y - 18.0, player.bank * 3.0, -760.0, baseDamage)
+  spawnPlayerBolt(player.x, player.y - 26.0, player.bank * 2.0, -840.0, baseDamage)
+  spawnPlayerBolt(player.x + 14.0, player.y - 18.0, player.bank * 3.0, -760.0, baseDamage)
+
+  if Arena.overdrive > 1.0 {
+    spawnPlayerBolt(player.x - 28.0, player.y - 4.0, -120.0, -660.0, baseDamage)
+    spawnPlayerBolt(player.x + 28.0, player.y - 4.0, 120.0, -660.0, baseDamage)
+  }
+
+  player.fireCooldown = 0.17 - clampf(Arena.overdrive * 0.02, 0.0, 0.08)
+  Arena.cameraShake += 1.2
+}
+
+fn fireTitanPattern(titan: Titan, step: int) {
+  let angle: float = (step as float) * 0.55
+  spawnEnemyShard(titan.x - 58.0, titan.y + 26.0, sin(angle) * 240.0, 260.0 + cos(angle) * 40.0, 1)
+  spawnEnemyShard(titan.x, titan.y + 36.0, sin(angle + 0.8) * 220.0, 290.0, 1)
+  spawnEnemyShard(titan.x + 58.0, titan.y + 26.0, sin(angle + 1.6) * 240.0, 260.0 + cos(angle) * 40.0, 1)
+
+  if Arena.overdrive > 0.6 {
+    spawnEnemyShard(titan.x - 30.0, titan.y + 10.0, -160.0, 320.0, 1)
+    spawnEnemyShard(titan.x + 30.0, titan.y + 10.0, 160.0, 320.0, 1)
+  }
+}
+
+export system MetaSystem {
+  tick(players: PlayerShip[], drones: EnemyDrone[], titans: Titan[], playerBolts: PlasmaBolt[], enemyBolts: EnemyBolt[], pickups: PickupOrb[], particles: BurstParticle[], waves: Shockwave[]) {
+    let dt: float = getDeltaTime()
+
+    Arena.runTime += dt
+    Arena.titlePulse += dt
+    Arena.frame += 1
+    Arena.cameraShake = lerp(Arena.cameraShake, 0.0, 0.16)
+    Arena.hitFlash = lerp(Arena.hitFlash, 0.0, 0.1)
+    Arena.overdrive = lerp(Arena.overdrive, 0.0, 0.006)
+
+    if Arena.comboTimer > 0.0 {
+      Arena.comboTimer -= dt
+    } else {
+      Arena.combo = 0
+    }
+
+    if Arena.milestonePulses.length() > 0 {
+      let lastIndex: int = Arena.milestonePulses.length() - 1
+      Arena.milestonePulses[lastIndex] -= 1
+      if Arena.milestonePulses[lastIndex] < 1 {
+        Arena.milestonePulses.pop()
+      }
+    }
+
+    if Arena.booted == false {
+      SaveVault.loadArchive()
+      Arena.booted = true
+    }
+
+    if keyDown("F11") {
+      if Arena.fullscreenLatch == false {
+        toggleFullscreen()
+        Arena.fullscreenLatch = true
+      }
+    } else {
+      Arena.fullscreenLatch = false
+    }
+
+    for star in Arena.stars {
+      star.y += (star.speed + Arena.overdrive * 40.0) * dt
+      if star.y > (screenHeight() as float) + 24.0 {
+        star.y = -24.0
+        star.x = ROLL(8, screenWidth() - 8) as float
+      }
+    }
+
+    if Arena.phase == GamePhase.TITLE {
+      if keyDown("SPACE") {
+        if Arena.startLatch == false {
+          startRun(players, drones, titans, playerBolts, enemyBolts, pickups, particles, waves)
+          Arena.startLatch = true
+        }
+      } else {
+        Arena.startLatch = false
+      }
+      return
+    }
+
+    if Arena.phase == GamePhase.GAMEOVER || Arena.phase == GamePhase.VICTORY {
+      if keyDown("SPACE") {
+        if Arena.startLatch == false {
+          startRun(players, drones, titans, playerBolts, enemyBolts, pickups, particles, waves)
+          Arena.startLatch = true
+        }
+      } else {
+        Arena.startLatch = false
+      }
+      return
+    }
+
+    if players.length() == 0 && Arena.phase == GamePhase.PLAYING {
+      Arena.phase = GamePhase.GAMEOVER
+    }
+  }
+}
+
+export system PilotSystem {
+  tick(players: PlayerShip[]) {
+    if Arena.phase != GamePhase.PLAYING {
+      return
+    }
+
+    let dt: float = getDeltaTime()
+
+    for player in players {
+      if player.invuln > 0.0 {
+        player.invuln -= dt
+      }
+
+      if player.fireCooldown > 0.0 {
+        player.fireCooldown -= dt
+      }
+
+      if player.dashCooldown > 0.0 {
+        player.dashCooldown -= dt
+      }
+
+      mut moveX: float = 0.0
+      mut moveY: float = 0.0
+
+      if keyDown("LEFT") || keyDown("A") {
+        moveX -= 1.0
+      }
+      if keyDown("RIGHT") || keyDown("D") {
+        moveX += 1.0
+      }
+      if keyDown("UP") || keyDown("W") {
+        moveY -= 1.0
+      }
+      if keyDown("DOWN") || keyDown("S") {
+        moveY += 1.0
+      }
+
+      if isGamepadAvailable(0) {
+        moveX += getGamepadAxisMovement(0, 0)
+        moveY += getGamepadAxisMovement(0, 1)
+      }
+
+      mut thrust: float = player.thrust + Arena.overdrive * 70.0
+      if keyDown("LEFT_SHIFT") && player.dashCooldown <= 0.0 {
+        player.dashCooldown = 1.5
+        player.invuln = 0.28
+        thrust += 260.0
+        Arena.cameraShake += 2.4
+        emitBurst(player.x, player.y + 14.0, 6, 1)
+      }
+
+      player.bank = lerp(player.bank, moveX * 18.0, 0.16)
+      player.x += moveX * thrust * dt
+      player.y += moveY * thrust * dt
+
+      player.x = clampf(player.x, 70.0, (screenWidth() as float) - 70.0)
+      player.y = clampf(player.y, 90.0, (screenHeight() as float) - 90.0)
+
+      if keyDown("SPACE") || (isGamepadAvailable(0) && isGamepadButtonPressed(0, 7)) {
+        if player.fireCooldown <= 0.0 {
+          firePlayerBurst(player)
+        }
+      }
+    }
+  }
+}
+
+export system EnemyDirectorSystem {
+  tick(players: PlayerShip[], drones: EnemyDrone[], titans: Titan[]) {
+    if Arena.phase != GamePhase.PLAYING {
+      return
+    }
+
+    let dt: float = getDeltaTime()
+
+    if Arena.titanCoreActive == false && Arena.score > 54 && Arena.bossDefeated == false {
+      spawnTitanCore()
+      Arena.wave = 99
+      Arena.trackPulse(36)
+    }
+
+    if Arena.titanCoreActive == false {
+      Arena.spawnTimer -= dt
+      if Arena.spawnTimer <= 0.0 {
+        Arena.wave += 1
+        Arena.spawnTimer = 1.15 - clampf((Arena.wave as float) * 0.06 + Arena.overdrive * 0.08, 0.0, 0.85)
+        if Arena.spawnTimer < 0.22 {
+          Arena.spawnTimer = 0.22
+        }
+
+        let batch: int = 1 + (Arena.wave % 4)
+        mut slot: int = 0
+        while slot < batch {
+          if Arena.wave < 3 {
+            deployDrone(DroneKind.SWARM, slot, batch)
+          } else if Arena.wave < 6 {
+            if slot % 2 == 0 {
+              deployDrone(DroneKind.SWARM, slot, batch)
+            } else {
+              deployDrone(DroneKind.LANCER, slot, batch)
+            }
+          } else {
+            if slot % 3 == 0 {
+              deployDrone(DroneKind.SIEGE, slot, batch)
+            } else if slot % 2 == 0 {
+              deployDrone(DroneKind.LANCER, slot, batch)
+            } else {
+              deployDrone(DroneKind.SWARM, slot, batch)
+            }
+          }
+          slot += 1
+        }
+
+        if Arena.wave % 4 == 0 {
+          Arena.trackPulse(24)
+        }
+      }
+    }
+
+    for drone in drones {
+      if drone.hp > 0 {
+        drone.drift += dt * (1.4 + Arena.overdrive * 0.4)
+        drone.fireCooldown -= dt
+        drone.x += sin(drone.drift) * 44.0 * dt
+
+        if players.length() > 0 && drone.fireCooldown <= 0.0 {
+          let player: PlayerShip = players[0]
+          let dx: float = player.x - drone.x
+          let dy: float = player.y - drone.y
+
+          if drone.kind == DroneKind.LANCER {
+            spawnEnemyShard(drone.x, drone.y + 12.0, dx * 0.65, 280.0 + abs(dy) * 0.12, 1)
+            drone.fireCooldown = 1.35
+          } else if drone.kind == DroneKind.SIEGE {
+            spawnEnemyShard(drone.x - 14.0, drone.y + 14.0, -120.0, 260.0, 1)
+            spawnEnemyShard(drone.x, drone.y + 20.0, dx * 0.45, 320.0, 1)
+            spawnEnemyShard(drone.x + 14.0, drone.y + 14.0, 120.0, 260.0, 1)
+            drone.fireCooldown = 1.8
+          }
+        }
+      }
+    }
+
+    for titan in titans {
+      if titan.hp > 0 {
+        titan.drift += dt
+        titan.fireCooldown -= dt
+        titan.x = screenMidX() + sin(titan.drift * 0.8) * 220.0
+        titan.y = lerp(titan.y, 136.0, 0.025)
+
+        if titan.fireCooldown <= 0.0 {
+          fireTitanPattern(titan, Arena.frame)
+          titan.fireCooldown = 0.7 - clampf(Arena.overdrive * 0.08, 0.0, 0.22)
+        }
+      }
+    }
+  }
+}
+
+export system MotionSystem {
+  tick(players: PlayerShip[], drones: EnemyDrone[], titans: Titan[], playerBolts: PlasmaBolt[], enemyBolts: EnemyBolt[], pickups: PickupOrb[], particles: BurstParticle[], waves: Shockwave[]) {
+    let dt: float = getDeltaTime()
+
+    for player in players {
+      player.pulse += dt * 3.0
+    }
+
+    for drone in drones {
+      if drone.hp > 0 {
+        drone.y += drone.vy * dt
+        drone.pulse += dt * 4.0
+        if drone.y > (screenHeight() as float) + 80.0 {
+          drone.hp = 0
+          DESTROY drone
+        }
+      }
+    }
+
+    for titan in titans {
+      if titan.hp > 0 {
+        titan.pulse += dt * 2.0
+      }
+    }
+
+    for bolt in playerBolts {
+      bolt.x += bolt.vx * dt
+      bolt.y += bolt.vy * dt
+      bolt.ttl -= dt
+      if bolt.ttl <= 0.0 || bolt.y < -40.0 {
+        DESTROY bolt
+      }
+    }
+
+    for bolt in enemyBolts {
+      bolt.x += bolt.vx * dt
+      bolt.y += bolt.vy * dt
+      bolt.ttl -= dt
+      if bolt.ttl <= 0.0 || bolt.y > (screenHeight() as float) + 40.0 {
+        DESTROY bolt
+      }
+    }
+
+    for pickup in pickups {
+      pickup.y += pickup.vy * dt
+      pickup.x += sin(pickup.pulse * 6.0) * 26.0 * dt
+      pickup.pulse += dt
+      pickup.ttl -= dt
+      if pickup.ttl <= 0.0 || pickup.y > (screenHeight() as float) + 60.0 {
+        DESTROY pickup
+      }
+    }
+
+    for particle in particles {
+      particle.x += particle.vx * dt
+      particle.y += particle.vy * dt
+      particle.vx = lerp(particle.vx, 0.0, 0.08)
+      particle.vy = lerp(particle.vy, 0.0, 0.08)
+      particle.ttl -= dt
+      particle.size = lerp(particle.size, 0.0, 0.12)
+      particle.pulse += dt * 7.0
+      if particle.ttl <= 0.0 {
+        DESTROY particle
+      }
+    }
+
+    for wave in waves {
+      wave.radius += (260.0 + Arena.overdrive * 120.0) * dt
+      wave.ttl -= dt
+      wave.pulse += dt * 5.0
+      if wave.ttl <= 0.0 {
+        DESTROY wave
+      }
+    }
+  }
+}
+
+export system CombatSystem {
+  tick(players: PlayerShip[], drones: EnemyDrone[], titans: Titan[], playerBolts: PlasmaBolt[], enemyBolts: EnemyBolt[], pickups: PickupOrb[], waves: Shockwave[]) {
+    if Arena.phase != GamePhase.PLAYING {
+      return
+    }
+
+    for bolt in playerBolts {
+      if bolt.ttl > 0.0 {
+        for drone in drones {
+          if drone.hp > 0 && circleHit(bolt.x, bolt.y, bolt.radius, drone.x, drone.y, drone.radius) {
+            bolt.ttl = 0.0
+            DESTROY bolt
+            drone.hp -= bolt.damage
+
+            if drone.hp < 1 {
+              drone.hp = 0
+              grantKill(2 + (Arena.wave / 3))
+              emitBurst(drone.x, drone.y, 10, 0)
+              emitShockwave(drone.x, drone.y)
+
+              if Arena.score % 7 == 0 {
+                spawnPickupOrb(drone.x, drone.y, PickupKind.REPAIR)
+              } else if Arena.score % 5 == 0 {
+                spawnPickupOrb(drone.x, drone.y, PickupKind.OVERDRIVE)
+              } else if Arena.score % 3 == 0 {
+                spawnPickupOrb(drone.x, drone.y, PickupKind.CHARGE)
+              }
+
+              DESTROY drone
+            }
+          }
+        }
+
+        for titan in titans {
+          if titan.hp > 0 && circleHit(bolt.x, bolt.y, bolt.radius, titan.x, titan.y, titan.radius) {
+            bolt.ttl = 0.0
+            DESTROY bolt
+            titan.hp -= bolt.damage
+            Arena.cameraShake += 0.8
+            Arena.hitFlash = 0.2
+
+            if titan.hp < 1 {
+              titan.hp = 0
+              grantKill(40)
+              emitBurst(titan.x, titan.y, 24, 1)
+              emitShockwave(titan.x, titan.y)
+              Arena.titanCoreActive = false
+              Arena.bossDefeated = true
+              Arena.phase = GamePhase.VICTORY
+              SaveVault.stampArchive()
+              DESTROY titan
+            }
+          }
+        }
+      }
+    }
+
+    for bolt in enemyBolts {
+      if bolt.ttl > 0.0 {
+        for player in players {
+          if player.hp > 0 && circleHit(bolt.x, bolt.y, bolt.radius, player.x, player.y, player.radius) {
+            bolt.ttl = 0.0
+            DESTROY bolt
+            damagePlayer(player, bolt.damage)
+          }
+        }
+      }
+    }
+
+    for drone in drones {
+      if drone.hp > 0 {
+        for player in players {
+          if player.hp > 0 && circleHit(drone.x, drone.y, drone.radius, player.x, player.y, player.radius) {
+            drone.hp = 0
+            emitBurst(drone.x, drone.y, 12, 2)
+            emitShockwave(drone.x, drone.y)
+            DESTROY drone
+            damagePlayer(player, 1)
+          }
+        }
+      }
+    }
+
+    for titan in titans {
+      if titan.hp > 0 {
+        for player in players {
+          if player.hp > 0 && circleHit(titan.x, titan.y, titan.radius, player.x, player.y, player.radius) {
+            damagePlayer(player, 5)
+          }
+        }
+      }
+    }
+
+    for pickup in pickups {
+      for player in players {
+        if player.hp > 0 && circleHit(pickup.x, pickup.y, pickup.radius, player.x, player.y, player.radius) {
+          if pickup.kind == PickupKind.REPAIR {
+            if player.hp < player.maxHp {
+              player.hp += 1
+            }
+          } else if pickup.kind == PickupKind.CHARGE {
+            Arena.trackPulse(20)
+            Arena.cameraShake += 1.4
+          } else {
+            Arena.overdrive += 1.2
+          }
+
+          emitBurst(pickup.x, pickup.y, 8, 1)
+          DESTROY pickup
+        }
+      }
+    }
+
+    for wave in waves {
+      if wave.ttl > 0.0 {
+        for drone in drones {
+          if drone.hp > 0 && circleHit(wave.x, wave.y, wave.radius, drone.x, drone.y, drone.radius) {
+            drone.hp = 0
+            grantKill(1)
+            emitBurst(drone.x, drone.y, 6, 0)
+            DESTROY drone
+          }
+        }
+      }
+    }
+  }
+}
+
+export system RenderSystem {
+  tick(players: PlayerShip[], drones: EnemyDrone[], titans: Titan[], playerBolts: PlasmaBolt[], enemyBolts: EnemyBolt[], pickups: PickupOrb[], particles: BurstParticle[], waves: Shockwave[]) {
+    let width: int = screenWidth()
+    let height: int = screenHeight()
+    let shakeX: float = sin(Arena.runTime * 38.0) * Arena.cameraShake
+    let shakeY: float = cos(Arena.runTime * 29.0) * Arena.cameraShake
+
+    for star in Arena.stars {
+      if star.stripe == 1 {
+        DRAW_CIRCLE(star.x, star.y, star.radius, "WHITE")
+      } else if star.stripe == 2 {
+        DRAW_RECT(star.x - 1.0, star.y - 1.0, star.radius as float, (star.radius + 2) as float, "SKYBLUE")
+      } else {
+        DRAW_CIRCLE(star.x, star.y, star.radius + 1, "LIGHTGRAY")
+      }
+    }
+
+    let laneCount: int = 8
+    mut lane: int = 0
+    while lane < laneCount {
+      let barY: float = (height as float) - 220.0 + (lane as float) * 28.0
+      let drift: float = sin(Arena.runTime * 1.6 + (lane as float) * 0.7) * 36.0
+      DRAW_RECT(0.0, barY + shakeY, (width as float), 2.0, "DARKBLUE")
+      DRAW_RECT(screenMidX() + drift - 180.0, barY + shakeY, 360.0, 1.0, "BLUE")
+      lane += 1
+    }
+
+    let pulseFloat: float = abs(sin(Arena.titlePulse * 2.4)) * 90.0 + 150.0
+    let pulseInt: int = pulseFloat as int
+    let accentFloat: float = abs(cos(Arena.titlePulse * 1.8)) * 100.0 + 120.0
+    let accentInt: int = accentFloat as int
+
+    if Arena.phase == GamePhase.TITLE {
+      let title: string = "VANGUARD : NEON OVERDRIVE"
+      let titleSize: int = 46
+      let titleWidth: int = measureText(title, titleSize)
+      drawText(title, (width - titleWidth) / 2, 90, titleSize, Color(40, pulseInt, 255, 255))
+
+      let subTitle: string = "HIGH OCTANE ECS SHOWCASE"
+      let subWidth: int = measureText(subTitle, 22)
+      drawText(subTitle, (width - subWidth) / 2, 148, 22, ColorHex("#F9D65C"))
+
+      drawText("SPACE TO LAUNCH", (width - measureText("SPACE TO LAUNCH", 28)) / 2, 224, 28, Color(255, accentInt, 120, 255))
+      drawText("ARROWS / WASD / LEFT STICK", (width - measureText("ARROWS / WASD / LEFT STICK", 20)) / 2, 270, 20, ColorHex("#7BFFCE"))
+      drawText("SPACE / PAD BUTTON 8 TO FIRE", (width - measureText("SPACE / PAD BUTTON 8 TO FIRE", 20)) / 2, 300, 20, ColorHex("#7BFFCE"))
+      drawText("F11 TO TOGGLE FULLSCREEN", (width - measureText("F11 TO TOGGLE FULLSCREEN", 18)) / 2, 328, 18, ColorHex("#6FD6FF"))
+
+      if SaveVault.archive != "" {
+        let archiveWidth: int = measureText(SaveVault.archive, 18)
+        drawText(SaveVault.archive, (width - archiveWidth) / 2, 390, 18, ColorHex("#B8FF5C"))
+      } else {
+        drawText("NO ARCHIVE SEAL YET", (width - measureText("NO ARCHIVE SEAL YET", 18)) / 2, 390, 18, ColorHex("#FF8A6A"))
+      }
+
+      drawText("MODULAR IMPORTS  COMPONENT COMPOSITION  RESOURCE SINGLETONS", (width - measureText("MODULAR IMPORTS  COMPONENT COMPOSITION  RESOURCE SINGLETONS", 16)) / 2, height - 120, 16, ColorHex("#8AA8FF"))
+      drawText("DYNAMIC QUERIES  HANDLE SPAWN/DESTROY  NULLABLE BOSS HANDLE", (width - measureText("DYNAMIC QUERIES  HANDLE SPAWN/DESTROY  NULLABLE BOSS HANDLE", 16)) / 2, height - 94, 16, ColorHex("#8AA8FF"))
+      drawText("COLOR()  COLORHEX()  FILE I/O  ARRAY METHODS  STRICT int/float CASTS", (width - measureText("COLOR()  COLORHEX()  FILE I/O  ARRAY METHODS  STRICT int/float CASTS", 16)) / 2, height - 68, 16, ColorHex("#8AA8FF"))
+      return
+    }
+
+    for wave in waves {
+      let ringRadius: int = wave.radius as int
+      DRAW_CIRCLE(wave.x + shakeX, wave.y + shakeY, ringRadius, "SKYBLUE")
+      DRAW_CIRCLE(wave.x + shakeX, wave.y + shakeY, ringRadius - 4, "BLUE")
+    }
+
+    for particle in particles {
+      if particle.tint == 0 {
+        DRAW_CIRCLE(particle.x + shakeX, particle.y + shakeY, particle.size as int, "YELLOW")
+      } else if particle.tint == 1 {
+        DRAW_CIRCLE(particle.x + shakeX, particle.y + shakeY, particle.size as int, "SKYBLUE")
+      } else {
+        DRAW_CIRCLE(particle.x + shakeX, particle.y + shakeY, particle.size as int, "RED")
+      }
+    }
+
+    for pickup in pickups {
+      if pickup.kind == PickupKind.REPAIR {
+        DRAW_CIRCLE(pickup.x + shakeX, pickup.y + shakeY, 16, "LIME")
+        DRAW_CIRCLE(pickup.x + shakeX, pickup.y + shakeY, 8, "WHITE")
+      } else if pickup.kind == PickupKind.CHARGE {
+        DRAW_CIRCLE(pickup.x + shakeX, pickup.y + shakeY, 16, "GOLD")
+        DRAW_CIRCLE(pickup.x + shakeX, pickup.y + shakeY, 8, "YELLOW")
+      } else {
+        DRAW_CIRCLE(pickup.x + shakeX, pickup.y + shakeY, 18, "MAGENTA")
+        DRAW_CIRCLE(pickup.x + shakeX, pickup.y + shakeY, 10, "PINK")
+      }
+    }
+
+    for bolt in playerBolts {
+      DRAW_RECT(bolt.x - 4.0 + shakeX, bolt.y - 18.0 + shakeY, 8.0, 22.0, "YELLOW")
+      DRAW_CIRCLE(bolt.x + shakeX, bolt.y - 16.0 + shakeY, 5, "WHITE")
+    }
+
+    for bolt in enemyBolts {
+      DRAW_RECT(bolt.x - 5.0 + shakeX, bolt.y - 4.0 + shakeY, 10.0, 18.0, "RED")
+      DRAW_CIRCLE(bolt.x + shakeX, bolt.y + 8.0 + shakeY, 4, "MAROON")
+    }
+
+    for drone in drones {
+      if drone.kind == DroneKind.SWARM {
+        DRAW_RECT(drone.x - 18.0 + shakeX, drone.y - 16.0 + shakeY, 36.0, 30.0, "RED")
+        DRAW_RECT(drone.x - 30.0 + shakeX, drone.y - 6.0 + shakeY, 60.0, 8.0, "MAROON")
+        DRAW_CIRCLE(drone.x + shakeX, drone.y + 8.0 + shakeY, 6, "YELLOW")
+      } else if drone.kind == DroneKind.LANCER {
+        DRAW_CIRCLE(drone.x + shakeX, drone.y + shakeY, 22, "PURPLE")
+        DRAW_RECT(drone.x - 28.0 + shakeX, drone.y - 5.0 + shakeY, 56.0, 10.0, "MAGENTA")
+        DRAW_CIRCLE(drone.x + shakeX, drone.y + shakeY, 8, "WHITE")
+      } else {
+        DRAW_RECT(drone.x - 28.0 + shakeX, drone.y - 24.0 + shakeY, 56.0, 48.0, "ORANGE")
+        DRAW_RECT(drone.x - 18.0 + shakeX, drone.y - 12.0 + shakeY, 36.0, 24.0, "GOLD")
+        DRAW_CIRCLE(drone.x + shakeX, drone.y + shakeY, 8, "RED")
+      }
+    }
+
+    for titan in titans {
+      DRAW_RECT(titan.x - 86.0 + shakeX, titan.y - 40.0 + shakeY, 172.0, 88.0, "DARKPURPLE")
+      DRAW_RECT(titan.x - 110.0 + shakeX, titan.y - 10.0 + shakeY, 220.0, 24.0, "PURPLE")
+      DRAW_RECT(titan.x - 60.0 + shakeX, titan.y - 54.0 + shakeY, 120.0, 108.0, "BLACK")
+      DRAW_CIRCLE(titan.x + shakeX, titan.y + shakeY, 26, "MAGENTA")
+      DRAW_CIRCLE(titan.x - 54.0 + shakeX, titan.y - 8.0 + shakeY, 16, "RED")
+      DRAW_CIRCLE(titan.x + 54.0 + shakeX, titan.y - 8.0 + shakeY, 16, "RED")
+      drawText("TITAN", (titan.x as int) - 40, (titan.y as int) - 94, 22, ColorHex("#FF7AF2"))
+    }
+
+    for player in players {
+      let blink: boolean = player.invuln > 0.0 && (Arena.frame % 6) < 3
+      if blink == false {
+        DRAW_RECT(player.x - 14.0 + shakeX, player.y - 10.0 + shakeY, 28.0, 48.0, "SKYBLUE")
+        DRAW_RECT(player.x - 38.0 + shakeX, player.y + 10.0 + shakeY, 76.0, 10.0, "GRAY")
+        DRAW_RECT(player.x - 10.0 + shakeX, player.y - 28.0 + shakeY, 20.0, 22.0, "BLUE")
+        DRAW_RECT(player.x - 6.0 + shakeX, player.y + 38.0 + shakeY, 12.0, 18.0, "ORANGE")
+        DRAW_CIRCLE(player.x + player.bank * 0.2 + shakeX, player.y - 4.0 + shakeY, 7, "WHITE")
+      }
+    }
+
+    DRAW_RECT(0.0, 0.0, width as float, 58.0, "BLACK")
+    DRAW_RECT(0.0, 56.0, width as float, 4.0, "DARKGRAY")
+
+    drawText("SCORE " + toString(Arena.score), 24, 16, 22, ColorHex("#7BFFCE"))
+    drawText("BEST " + toString(Arena.bestScore), 220, 16, 22, ColorHex("#F9D65C"))
+    drawText("WAVE " + toString(Arena.wave), 398, 16, 22, ColorHex("#6FD6FF"))
+    drawText("COMBO " + toString(Arena.combo), 560, 16, 22, Color(255, accentInt, 110, 255))
+    drawText("PULSES " + toString(Arena.milestonePulses.length()), 768, 16, 22, ColorHex("#C98FFF"))
+
+    if players.length() > 0 {
+      let player: PlayerShip = players[0]
+      drawText("HULL " + toString(player.hp) + "/" + toString(player.maxHp), width - 220, 16, 22, ColorHex("#FF8A6A"))
+    }
+
+    mut bar: int = 0
+    while bar < (Arena.overdrive as int) {
+      DRAW_RECT(24.0 + (bar as float) * 14.0, 74.0, 10.0, 14.0, "MAGENTA")
+      bar += 1
+    }
+
+    if titans.length() > 0 {
+      let titan: Titan = titans[0]
+      DRAW_RECT((width as float) * 0.5 - 220.0, 72.0, 440.0, 18.0, "BLACK")
+      DRAW_RECT((width as float) * 0.5 - 216.0, 76.0, (titan.hp as float) * 6.0, 10.0, "RED")
+      drawText("TITAN CORE", (width - measureText("TITAN CORE", 18)) / 2, 92, 18, ColorHex("#FF7AF2"))
+    }
+
+    if Arena.phase == GamePhase.GAMEOVER {
+      drawText("VANGUARD DOWN", (width - measureText("VANGUARD DOWN", 48)) / 2, height / 2 - 40, 48, Color(255, 90, 90, 255))
+      drawText("SPACE TO REDEPLOY", (width - measureText("SPACE TO REDEPLOY", 24)) / 2, height / 2 + 22, 24, ColorHex("#F9D65C"))
+    } else if Arena.phase == GamePhase.VICTORY {
+      drawText("RIFT CLEARED", (width - measureText("RIFT CLEARED", 48)) / 2, height / 2 - 40, 48, Color(110, 255, 190, 255))
+      drawText("SPACE TO RUN IT AGAIN", (width - measureText("SPACE TO RUN IT AGAIN", 24)) / 2, height / 2 + 22, 24, ColorHex("#F9D65C"))
+    }
+  }
+}

@@ -1,0 +1,550 @@
+WINDOW(960, 720, "Grimoire Snake V2")
+
+CLEAR("DARKBLUE")
+
+STRUCT GridPoint {
+  x: int,
+  y: int
+}
+
+STRUCT Star {
+  x: int,
+  y: int,
+  radius: int
+}
+
+fn sameCell(a: GridPoint, b: GridPoint): boolean {
+  return a.x == b.x && a.y == b.y
+}
+
+ENTITY SnakeGame {
+  let boardLeft: int = 190
+  let boardTop: int = 160
+  let cellSize: int = 28
+  let columns: int = 20
+  let rows: int = 15
+  let maxSegments: int = 20
+
+  mut booted: boolean = false
+  mut alive: boolean = true
+  mut paused: boolean = false
+  mut pauseLatch: boolean = false
+  mut restartLatch: boolean = false
+
+  mut score: int = 0
+  mut bestScore: int = 0
+  mut level: int = 1
+  mut length: int = 4
+
+  mut dirX: int = 1
+  mut dirY: int = 0
+  mut moveTimer: float = 0.0
+  mut moveDelay: float = 0.18
+
+  mut food: GridPoint = GridPoint { x: 0, y: 0 }
+  mut rockCount: int = 0
+
+  mut segments: GridPoint[] = [
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 },
+    GridPoint { x: -3, y: -3 }
+  ]
+
+  let rocks: GridPoint[] = [
+    GridPoint { x: 4, y: 3 },
+    GridPoint { x: 15, y: 3 },
+    GridPoint { x: 10, y: 6 },
+    GridPoint { x: 5, y: 10 },
+    GridPoint { x: 14, y: 11 }
+  ]
+
+  let stars: Star[] = [
+    Star { x: 94, y: 92, radius: 2 },
+    Star { x: 168, y: 150, radius: 3 },
+    Star { x: 244, y: 78, radius: 2 },
+    Star { x: 348, y: 118, radius: 3 },
+    Star { x: 436, y: 64, radius: 2 },
+    Star { x: 552, y: 102, radius: 3 },
+    Star { x: 664, y: 70, radius: 2 },
+    Star { x: 792, y: 134, radius: 3 },
+    Star { x: 856, y: 86, radius: 2 },
+    Star { x: 120, y: 624, radius: 3 },
+    Star { x: 284, y: 662, radius: 2 },
+    Star { x: 820, y: 612, radius: 3 }
+  ]
+
+  fn startingBody(): GridPoint[] {
+    return [
+      GridPoint { x: 8, y: 7 },
+      GridPoint { x: 7, y: 7 },
+      GridPoint { x: 6, y: 7 },
+      GridPoint { x: 5, y: 7 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 },
+      GridPoint { x: -3, y: -3 }
+    ]
+  }
+
+  fn reset() {
+    segments = startingBody()
+    dirX = 1
+    dirY = 0
+    moveTimer = 0.0
+    moveDelay = 0.18
+    score = 0
+    level = 1
+    length = 4
+    rockCount = 0
+    alive = true
+    paused = false
+    pauseLatch = false
+    restartLatch = false
+    booted = true
+    food = GridPoint { x: 14, y: 7 }
+    spawnFood()
+  }
+
+  fn syncProgress() {
+    level = 1
+    rockCount = 0
+    moveDelay = 0.18
+
+    if score > 1 {
+      level = 2
+      rockCount = 1
+      moveDelay = 0.16
+    }
+
+    if score > 3 {
+      level = 3
+      rockCount = 2
+      moveDelay = 0.145
+    }
+
+    if score > 5 {
+      level = 4
+      rockCount = 3
+      moveDelay = 0.13
+    }
+
+    if score > 7 {
+      level = 5
+      rockCount = 4
+      moveDelay = 0.115
+    }
+
+    if score > 10 {
+      level = 6
+      rockCount = 5
+      moveDelay = 0.1
+    }
+  }
+
+  fn spawnFood() {
+    mut safe: boolean = false
+    mut attempts: int = 0
+
+    while safe == false {
+      food = GridPoint {
+        x: ROLL(1, columns) - 1,
+        y: ROLL(1, rows) - 1
+      }
+      safe = true
+
+      mut bodyIndex: int = 0
+      while bodyIndex < length {
+        if sameCell(food, segments[bodyIndex]) {
+          safe = false
+        }
+        bodyIndex = bodyIndex + 1
+      }
+
+      mut rockIndex: int = 0
+      while rockIndex < rockCount {
+        if sameCell(food, rocks[rockIndex]) {
+          safe = false
+        }
+        rockIndex = rockIndex + 1
+      }
+
+      attempts = attempts + 1
+      if attempts > 24 {
+        safe = true
+      }
+    }
+  }
+
+  fn hitBody(): boolean {
+    mut bodyIndex: int = 1
+    while bodyIndex < length {
+      if sameCell(segments[0], segments[bodyIndex]) {
+        return true
+      }
+      bodyIndex = bodyIndex + 1
+    }
+    return false
+  }
+
+  fn hitRock(): boolean {
+    mut rockIndex: int = 0
+    while rockIndex < rockCount {
+      if sameCell(segments[0], rocks[rockIndex]) {
+        return true
+      }
+      rockIndex = rockIndex + 1
+    }
+    return false
+  }
+
+  fn advance() {
+    mut index: int = length - 1
+    while index > 0 {
+      segments[index] = segments[index - 1]
+      index = index - 1
+    }
+
+    segments[0].x = segments[0].x + dirX
+    segments[0].y = segments[0].y + dirY
+
+    if segments[0].x < 0 || segments[0].x > columns - 1 || segments[0].y < 0 || segments[0].y > rows - 1 {
+      alive = false
+    }
+
+    if alive && hitBody() {
+      alive = false
+    }
+
+    if alive && hitRock() {
+      alive = false
+    }
+
+    if alive && sameCell(segments[0], food) {
+      if length < maxSegments {
+        length = length + 1
+        segments[length - 1] = segments[length - 2]
+      }
+
+      score = score + 1
+      if score > bestScore {
+        bestScore = score
+      }
+
+      syncProgress()
+      spawnFood()
+    }
+  }
+
+  fn banner(): string {
+    if alive == false {
+      return "CRASHED"
+    }
+
+    if paused {
+      return "PAUSED"
+    }
+
+    if level > 4 {
+      return "VENOM RUN"
+    }
+
+    if level > 2 {
+      return "HUNT MODE"
+    }
+
+    return "CALM COIL"
+  }
+
+  fn hint(): string {
+    if alive == false {
+      return "SPACE TO SLITHER AGAIN"
+    }
+
+    if paused {
+      return "P TO DROP BACK IN"
+    }
+
+    if level > 4 {
+      return "ROCKS ARE EVERYWHERE"
+    }
+
+    if score > 0 {
+      return "THE DEN KEEPS SPEEDING UP"
+    }
+
+    return "ARROWS OR WASD TO TURN"
+  }
+
+  fn levelName(): string {
+    if level > 5 {
+      return "MYTHIC"
+    }
+
+    if level > 4 {
+      return "VIPER"
+    }
+
+    if level > 3 {
+      return "FANG"
+    }
+
+    if level > 2 {
+      return "HUNT"
+    }
+
+    if level > 1 {
+      return "COILED"
+    }
+
+    return "CALM"
+  }
+}
+
+SYSTEM SnakeLogic {
+  tick(game: SnakeGame) {
+    if game.booted == false {
+      game.reset()
+    }
+
+    if keyDown("P") {
+      if game.pauseLatch == false && game.alive {
+        game.paused = game.paused == false
+        game.pauseLatch = true
+      }
+    } else {
+      game.pauseLatch = false
+    }
+
+    if game.alive == false {
+      if keyDown("SPACE") {
+        if game.restartLatch == false {
+          game.reset()
+          game.restartLatch = true
+        }
+      } else {
+        game.restartLatch = false
+      }
+
+      return
+    }
+
+    if game.paused {
+      return
+    }
+
+    if keyDown("UP") && game.dirY == 0 {
+      game.dirX = 0
+      game.dirY = -1
+    } else if keyDown("W") && game.dirY == 0 {
+      game.dirX = 0
+      game.dirY = -1
+    } else if keyDown("DOWN") && game.dirY == 0 {
+      game.dirX = 0
+      game.dirY = 1
+    } else if keyDown("S") && game.dirY == 0 {
+      game.dirX = 0
+      game.dirY = 1
+    } else if keyDown("LEFT") && game.dirX == 0 {
+      game.dirX = -1
+      game.dirY = 0
+    } else if keyDown("A") && game.dirX == 0 {
+      game.dirX = -1
+      game.dirY = 0
+    } else if keyDown("RIGHT") && game.dirX == 0 {
+      game.dirX = 1
+      game.dirY = 0
+    } else if keyDown("D") && game.dirX == 0 {
+      game.dirX = 1
+      game.dirY = 0
+    }
+
+    game.moveTimer = game.moveTimer + getDeltaTime()
+
+    if game.moveTimer < game.moveDelay {
+      return
+    }
+
+    game.moveTimer = 0.0
+    game.advance()
+  }
+}
+
+SYSTEM SnakeRender {
+  tick(game: SnakeGame) {
+    if game.booted == false {
+      return
+    }
+
+    for star in game.stars {
+      if star.radius > 2 {
+        DRAW_CIRCLE(star.x, star.y, star.radius, "SKYBLUE")
+      } else {
+        DRAW_CIRCLE(star.x, star.y, star.radius, "BLUE")
+      }
+    }
+
+    DRAW_RECT(74, 44, 812, 628, "BLACK")
+    DRAW_RECT(88, 58, 784, 600, "DARKBROWN")
+    DRAW_RECT(110, 78, 740, 62, "BLACK")
+    DRAW_RECT(126, 92, 708, 34, "DARKGRAY")
+
+    let boardWidth = game.columns * game.cellSize
+    let boardHeight = game.rows * game.cellSize
+
+    DRAW_RECT(game.boardLeft - 18, game.boardTop - 18, boardWidth + 36, boardHeight + 36, "GOLD")
+    DRAW_RECT(game.boardLeft - 10, game.boardTop - 10, boardWidth + 20, boardHeight + 20, "BLACK")
+    DRAW_RECT(game.boardLeft, game.boardTop, boardWidth, boardHeight, "DARKGRAY")
+
+    mut gridX: int = 0
+    while gridX < game.columns + 1 {
+      let px = game.boardLeft + gridX * game.cellSize
+      DRAW_RECT(px, game.boardTop, 1, boardHeight, "BLACK")
+      gridX = gridX + 1
+    }
+
+    mut gridY: int = 0
+    while gridY < game.rows + 1 {
+      let py = game.boardTop + gridY * game.cellSize
+      DRAW_RECT(game.boardLeft, py, boardWidth, 1, "BLACK")
+      gridY = gridY + 1
+    }
+
+    mut rockIndex: int = 0
+    while rockIndex < game.rockCount {
+      let rock = game.rocks[rockIndex]
+      let rockX = game.boardLeft + rock.x * game.cellSize
+      let rockY = game.boardTop + rock.y * game.cellSize
+      DRAW_RECT(rockX + 3, rockY + 3, game.cellSize - 6, game.cellSize - 6, "BLACK")
+      DRAW_RECT(rockX + 1, rockY + 1, game.cellSize - 6, game.cellSize - 6, "DARKGRAY")
+      DRAW_CIRCLE(rockX + 10, rockY + 11, 4, "GRAY")
+      DRAW_CIRCLE(rockX + 18, rockY + 18, 5, "LIGHTGRAY")
+      rockIndex = rockIndex + 1
+    }
+
+    let foodX = game.boardLeft + game.food.x * game.cellSize
+    let foodY = game.boardTop + game.food.y * game.cellSize
+    DRAW_CIRCLE(foodX + 15, foodY + 16, 11, "RED")
+    DRAW_CIRCLE(foodX + 12, foodY + 12, 5, "PINK")
+    DRAW_RECT(foodX + 12, foodY + 2, 4, 10, "GREEN")
+    DRAW_RECT(foodX + 16, foodY + 4, 8, 4, "LIME")
+
+    mut bodyIndex: int = 1
+    while bodyIndex < game.length {
+      let segment = game.segments[bodyIndex]
+      let segmentX = game.boardLeft + segment.x * game.cellSize
+      let segmentY = game.boardTop + segment.y * game.cellSize
+      DRAW_RECT(segmentX + 3, segmentY + 3, game.cellSize - 6, game.cellSize - 6, "BLACK")
+      DRAW_RECT(segmentX + 1, segmentY + 1, game.cellSize - 6, game.cellSize - 6, "GREEN")
+      if bodyIndex < 4 {
+        DRAW_RECT(segmentX + 7, segmentY + 7, game.cellSize - 18, game.cellSize - 18, "LIME")
+      }
+      bodyIndex = bodyIndex + 1
+    }
+
+    let head = game.segments[0]
+    let headX = game.boardLeft + head.x * game.cellSize
+    let headY = game.boardTop + head.y * game.cellSize
+    DRAW_RECT(headX + 3, headY + 3, game.cellSize - 6, game.cellSize - 6, "BLACK")
+    DRAW_RECT(headX + 1, headY + 1, game.cellSize - 6, game.cellSize - 6, "LIME")
+    DRAW_RECT(headX + 6, headY + 6, game.cellSize - 16, game.cellSize - 16, "GREEN")
+
+    if game.dirX > 0 {
+      DRAW_CIRCLE(headX + 20, headY + 10, 3, "WHITE")
+      DRAW_CIRCLE(headX + 20, headY + 18, 3, "WHITE")
+      DRAW_CIRCLE(headX + 22, headY + 10, 1, "BLACK")
+      DRAW_CIRCLE(headX + 22, headY + 18, 1, "BLACK")
+    } else if game.dirX < 0 {
+      DRAW_CIRCLE(headX + 8, headY + 10, 3, "WHITE")
+      DRAW_CIRCLE(headX + 8, headY + 18, 3, "WHITE")
+      DRAW_CIRCLE(headX + 6, headY + 10, 1, "BLACK")
+      DRAW_CIRCLE(headX + 6, headY + 18, 1, "BLACK")
+    } else if game.dirY < 0 {
+      DRAW_CIRCLE(headX + 10, headY + 8, 3, "WHITE")
+      DRAW_CIRCLE(headX + 18, headY + 8, 3, "WHITE")
+      DRAW_CIRCLE(headX + 10, headY + 6, 1, "BLACK")
+      DRAW_CIRCLE(headX + 18, headY + 6, 1, "BLACK")
+    } else {
+      DRAW_CIRCLE(headX + 10, headY + 20, 3, "WHITE")
+      DRAW_CIRCLE(headX + 18, headY + 20, 3, "WHITE")
+      DRAW_CIRCLE(headX + 10, headY + 22, 1, "BLACK")
+      DRAW_CIRCLE(headX + 18, headY + 22, 1, "BLACK")
+    }
+
+    drawText("GRIMOIRE SNAKE", 120, 96, 28, "GOLD")
+    drawText(game.banner(), 598, 96, 26, "WHITE")
+    drawText(game.hint(), 120, 120, 18, "RAYWHITE")
+    drawText(game.levelName(), 680, 122, 18, "SKYBLUE")
+
+    drawText("SCORE", 120, 620, 20, "RAYWHITE")
+    drawText("BEST", 490, 620, 20, "RAYWHITE")
+    drawText("LEVEL", 720, 620, 20, "RAYWHITE")
+
+    mut scorePip: int = 0
+    while scorePip < game.score && scorePip < 12 {
+      let pipX = 210 + scorePip * 20
+      DRAW_CIRCLE(pipX, 633, 7, "RED")
+      DRAW_CIRCLE(pipX - 2, 630, 3, "PINK")
+      scorePip = scorePip + 1
+    }
+
+    mut bestPip: int = 0
+    while bestPip < game.bestScore && bestPip < 12 {
+      let pipX = 560 + bestPip * 20
+      DRAW_CIRCLE(pipX, 633, 7, "GOLD")
+      DRAW_CIRCLE(pipX - 2, 630, 3, "YELLOW")
+      bestPip = bestPip + 1
+    }
+
+    mut levelDot: int = 0
+    while levelDot < game.level {
+      let pipX = 794 + levelDot * 18
+      DRAW_CIRCLE(pipX, 633, 6, "LIME")
+      levelDot = levelDot + 1
+    }
+
+    if game.paused {
+      DRAW_RECT(278, 272, 404, 124, "DARKBLUE")
+      DRAW_RECT(294, 288, 372, 92, "BLACK")
+      drawText("PAUSED", 376, 310, 34, "RAYWHITE")
+      drawText("P TO DROP BACK IN", 334, 348, 18, "SKYBLUE")
+    }
+
+    if game.alive == false {
+      DRAW_RECT(250, 258, 460, 140, "MAROON")
+      DRAW_RECT(266, 274, 428, 108, "BLACK")
+      drawText("CRASHED", 362, 300, 34, "GOLD")
+      drawText("SPACE TO SLITHER AGAIN", 298, 344, 20, "RAYWHITE")
+    }
+  }
+}
+
+SPAWN SnakeGame

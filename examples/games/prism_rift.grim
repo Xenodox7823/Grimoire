@@ -1,0 +1,54 @@
+import { Vector3 } from "std:math"
+import { Archive, cathedralBeat, presentCathedralBackdrop, syncOrchestra } from "./prism_rift/world.grim"
+import { BootSystem, MenuSystem, PilotSystem, DirectorSystem, MotionSystem, CombatSystem, RenderSystem } from "./prism_rift/systems.grim"
+
+window(1440, 900, "Prism Rift : Cathedral of Echoes")
+makeResizable()
+setTargetFPS(60)
+initAudio()
+CLEAR("BLACK")
+
+let stageTarget = loadRenderTexture(1440, 900)
+let postShader = loadShader("prism_rift/post.vs", "prism_rift/post.fs")
+let postTimeLoc: int = getShaderLocation(postShader, "uTime")
+let postBloomLoc: int = getShaderLocation(postShader, "uBloom")
+let postMatrixLoc: int = getShaderLocation(postShader, "viewProj")
+let altarShader = loadShader("prism_rift/altar.vs", "prism_rift/altar.fs")
+let altarModel = loadModel("prism_rift/altar.obj")
+let altarLight = SetLight(altarShader, 0, 1, Vector3(4.0, 6.0, 4.0), Vector3(0.0, 0.0, 0.0), "WHITE")
+let stageBus = createAudioBus()
+let pulseSfx = loadSound("prism_rift/pulse.wav")
+let shatterSfx = loadSound("prism_rift/shatter.wav")
+let shardSfx = loadSound("prism_rift/shard.wav")
+let ritualTheme = loadMusicStream("prism_rift/theme.wav")
+
+setAudioBusVolume(stageBus, 0.8)
+setAudioBusPitch(stageBus, 1.0)
+setAudioBusPan(stageBus, 0.5)
+cathedralBeat()
+
+if screenWidth() != Archive.surfaceWidth || screenHeight() != Archive.surfaceHeight {
+  unloadRenderTexture(stageTarget)
+  stageTarget = loadRenderTexture(screenWidth(), screenHeight())
+  Archive.surfaceWidth = screenWidth()
+  Archive.surfaceHeight = screenHeight()
+}
+
+altarLight.position = Vector3(
+  sin(Archive.presentationTime * 0.55) * 5.0,
+  4.0 + cos(Archive.presentationTime * 0.7) * 1.5,
+  cos(Archive.presentationTime * 0.55) * 5.0
+)
+
+presentCathedralBackdrop(
+  stageTarget,
+  postShader,
+  postTimeLoc,
+  postBloomLoc,
+  postMatrixLoc,
+  altarShader,
+  altarModel,
+  altarLight
+)
+
+syncOrchestra(stageBus, pulseSfx, shatterSfx, shardSfx, ritualTheme)

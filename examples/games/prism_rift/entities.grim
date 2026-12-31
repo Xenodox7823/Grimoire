@@ -1,0 +1,127 @@
+import { BossMark, Collider, DropKind, EchoKind, Glow, Lifetime, Pose2D, Velocity, Vitality } from "./world.grim"
+
+export entity Seer {
+  use Pose2D
+  use Velocity
+  use Collider
+  use Glow
+  use Vitality
+
+  mut speed: float = 420.0
+  mut fireCooldown: float = 0.0
+  mut dashCooldown: float = 0.0
+  mut invuln: float = 0.0
+  mut aimX: float = 0.0
+  mut aimY: float = -1.0
+  mut focus: float = 0.0
+}
+
+export entity SigilBolt {
+  use Pose2D
+  use Velocity
+  use Collider
+  use Lifetime
+  use Glow
+
+  mut damage: int = 1
+}
+
+export entity EchoPulse {
+  use Pose2D
+  use Velocity
+  use Collider
+  use Lifetime
+  use Glow
+
+  mut damage: int = 1
+}
+
+export entity EchoFiend {
+  use Pose2D
+  use Velocity
+  use Collider
+  use Glow
+  use Vitality
+
+  mut kind: EchoKind = EchoKind.SCOUT
+  mut fireCooldown: float = 0.0
+  mut drift: float = 0.0
+  mut worth: int = 1
+  mut speed: float = 110.0
+}
+
+export entity PrismCore {
+  use Pose2D
+  use Velocity
+  use Collider
+  use Glow
+  use Vitality
+  use BossMark
+
+  mut fireCooldown: float = 0.0
+  mut drift: float = 0.0
+  mut phaseTimer: float = 0.0
+}
+
+export entity EchoShard {
+  use Pose2D
+  use Velocity
+  use Collider
+  use Lifetime
+  use Glow
+
+  mut kind: DropKind = DropKind.SCORE
+  mut value: int = 1
+}
+
+export entity ArcSpark {
+  use Pose2D
+  use Velocity
+  use Lifetime
+  use Glow
+
+  mut size: float = 4.0
+  mut tint: int = 0
+}
+
+export entity ShockRing {
+  use Pose2D
+  use Lifetime
+  use Glow
+
+  mut radius: float = 0.0
+}
+
+export prefab ScoutSeed: EchoFiend {
+  kind: EchoKind.SCOUT,
+  hp: 3,
+  maxHp: 3,
+  radius: 18.0,
+  worth: 2,
+  speed: 175.0,
+}
+
+export prefab WeaverSeed: EchoFiend {
+  kind: EchoKind.WEAVER,
+  hp: 5,
+  maxHp: 5,
+  radius: 24.0,
+  worth: 4,
+  speed: 128.0,
+}
+
+export prefab AnchorSeed: EchoFiend {
+  kind: EchoKind.ANCHOR,
+  hp: 8,
+  maxHp: 8,
+  radius: 30.0,
+  worth: 6,
+  speed: 92.0,
+}
+
+export prefab PrismSeed: PrismCore {
+  hp: 90,
+  maxHp: 90,
+  radius: 46.0,
+  fireCooldown: 0.5,
+}

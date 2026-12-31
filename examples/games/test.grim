@@ -1,0 +1,36 @@
+WINDOW(800, 600, "Grimoire V3.1: Perfect UI")
+CLEAR("DARKBLUE")
+
+ENTITY V3Test {
+    mut timer: float = 0.0
+}
+
+SYSTEM V3System {
+    tick(state: V3Test) {
+        state.timer = state.timer + getDeltaTime()
+        let bobY: int = (250.0 + (sin(state.timer * 5.0) * 30.0)) as int
+        
+        // 1. Define the text and size
+        let title = "GRIMOIRE V3 IS ONLINE"
+        let size: int = 40
+        
+        // 2. Dynamically calculate the perfect center!
+        let textWidth: int = measureText(title, size)
+        let centerX: int = (screenWidth() / 2) - (textWidth / 2)
+        
+        // 3. Draw it exactly in the middle
+        drawText(title, centerX, bobY, size, "SKYBLUE")
+        
+        let mx: int = mouseX()
+        let my: int = mouseY()
+        drawText("X: " + toString(mx) + " Y: " + toString(my), 10, 10, 20, "RAYWHITE")
+        
+        if mouseDown(0) {
+            DRAW_CIRCLE(mx, my, 30, "GOLD")
+        } else {
+            DRAW_CIRCLE(mx, my, 15, "WHITE")
+        }
+    }
+}
+
+SPAWN V3Test

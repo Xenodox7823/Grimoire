@@ -1,0 +1,143 @@
+import { Arena, DroneKind, GamePhase, PickupKind, grantKill, screenMidX } from "./world.grim"
+import { BurstParticle, EnemyBolt, EnemyDrone, PickupOrb, PlasmaBolt, PlayerShip, Shockwave, Titan } from "./entities.grim"
+
+export fn emitBurst(x: float, y: float, count: int, tint: int) {
+  mut index: int = 0
+  while index < count {
+    let spark: BurstParticle = SPAWN BurstParticle()
+    spark.x = x
+    spark.y = y
+    spark.vx = (ROLL(-240, 240) as float) + (sin((index as float) * 0.7) * 40.0)
+    spark.vy = (ROLL(-240, 180) as float) + (cos((index as float) * 0.6) * 30.0)
+    spark.ttl = 0.28 + (((index % 5) as float) * 0.04)
+    spark.size = 4.0 + ((index % 3) as float) * 2.0
+    spark.pulse = (ROLL(1, 100) as float) * 0.04
+    spark.tint = tint
+    index += 1
+  }
+}
+
+export fn emitShockwave(x: float, y: float) {
+  let ring: Shockwave = SPAWN Shockwave()
+  ring.x = x
+  ring.y = y
+  ring.ttl = 0.45
+  ring.radius = 10.0
+  ring.pulse = 1.0
+}
+
+export fn spawnPlayerCore() {
+  let ship: PlayerShip = SPAWN PlayerShip()
+  ship.x = screenMidX()
+  ship.y = (screenHeight() as float) - 116.0
+  ship.radius = 18.0
+  ship.hp = 5
+  ship.maxHp = 5
+  ship.thrust = 520.0
+  ship.fireCooldown = 0.0
+  ship.dashCooldown = 0.0
+  ship.invuln = 1.1
+  ship.bank = 0.0
+}
+
+export fn spawnPlayerBolt(x: float, y: float, vx: float, vy: float, damage: int) {
+  let bolt: PlasmaBolt = SPAWN PlasmaBolt()
+  bolt.x = x
+  bolt.y = y
+  bolt.vx = vx
+  bolt.vy = vy
+  bolt.damage = damage
+  bolt.ttl = 1.2
+  bolt.radius = 7.0
+  bolt.pulse = 1.0
+}
+
+export fn spawnEnemyShard(x: float, y: float, vx: float, vy: float, damage: int) {
+  let bolt: EnemyBolt = SPAWN EnemyBolt()
+  bolt.x = x
+  bolt.y = y
+  bolt.vx = vx
+  bolt.vy = vy
+  bolt.damage = damage
+  bolt.ttl = 2.2
+  bolt.radius = 8.0
+  bolt.pulse = 0.0
+}
+
+export fn deployDrone(kind: DroneKind, slot: int, count: int) {
+  let drone: EnemyDrone = SPAWN EnemyDrone()
+  let spread: float = (screenWidth() as float) / ((count as float) + 1.0)
+  drone.kind = kind
+  drone.x = spread * ((slot as float) + 1.0)
+  drone.y = -70.0 - ((slot as float) * 34.0)
+  drone.radius = 20.0
+  drone.drift = (ROLL(0, 360) as float) * 0.02
+  drone.pulse = slot as float
+  drone.vx = 0.0
+  drone.vy = 110.0 + ((Arena.wave as float) * 8.0)
+  drone.fireCooldown = 0.8 + ((slot % 3) as float) * 0.2
+
+  if kind == DroneKind.SWARM {
+    drone.hp = 2
+    drone.maxHp = 2
+    drone.radius = 18.0
+    drone.vy = 150.0 + ((Arena.wave as float) * 10.0)
+  } else if kind == DroneKind.LANCER {
+    drone.hp = 4
+    drone.maxHp = 4
+    drone.radius = 22.0
+    drone.vy = 116.0 + ((Arena.wave as float) * 6.0)
+  } else {
+    drone.hp = 7
+    drone.maxHp = 7
+    drone.radius = 28.0
+    drone.vy = 92.0 + ((Arena.wave as float) * 5.0)
+    drone.fireCooldown = 0.4
+  }
+}
+
+export fn spawnTitanCore() {
+  let titan: Titan = SPAWN Titan()
+  titan.x = screenMidX()
+  titan.y = -160.0
+  titan.radius = 56.0
+  titan.hp = 70
+  titan.maxHp = 70
+  titan.fireCooldown = 0.7
+  titan.drift = 0.0
+  titan.vx = 0.0
+  titan.vy = 28.0
+  titan.pulse = 0.0
+  Arena.titanCoreActive = true
+}
+
+export fn spawnPickupOrb(x: float, y: float, kind: PickupKind) {
+  let orb: PickupOrb = SPAWN PickupOrb()
+  orb.x = x
+  orb.y = y
+  orb.vx = 0.0
+  orb.vy = 86.0
+  orb.ttl = 10.0
+  orb.radius = 16.0
+  orb.kind = kind
+  orb.pulse = 0.0
+}
+
+export fn damagePlayer(player: PlayerShip, amount: int) {
+  if player.invuln > 0.0 {
+    return
+  }
+
+  player.hp -= amount
+  player.invuln = 1.0
+  Arena.combo = 0
+  Arena.comboTimer = 0.0
+  Arena.cameraShake += 7.0
+  Arena.hitFlash = 1.0
+  emitBurst(player.x, player.y, 14, 2)
+
+  if player.hp < 1 {
+    Arena.phase = GamePhase.GAMEOVER
+    emitShockwave(player.x, player.y)
+  }
+}

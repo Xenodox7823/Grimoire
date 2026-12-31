@@ -1,0 +1,6 @@
+import { CombatSystem, EnemyDirectorSystem, MetaSystem, MotionSystem, PilotSystem, RenderSystem } from "./vanguard/systems.grim"
+
+window(1280, 720, "Vanguard : Neon Overdrive")
+makeResizable()
+setTargetFPS(60)
+CLEAR("BLACK")

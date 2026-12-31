@@ -1,0 +1,516 @@
+import { Matrix4x4, Vector2, Vector3, cross, lerp } from "std:math"
+import { Raycast3D } from "std:physics"
+import { FileTextBuffer, JsonValue, fileTextToString, jsonAt, jsonBool, jsonFloat, jsonGet, jsonHas, jsonInt, jsonKind, jsonSize, jsonString, parseJson } from "std:data"
+
+export enum Mode {
+  TITLE,
+  SETTINGS,
+  PLAYING,
+  PAUSED,
+  VICTORY,
+  GAMEOVER
+}
+
+export enum EchoKind {
+  SCOUT,
+  WEAVER,
+  ANCHOR
+}
+
+export enum DropKind {
+  SCORE,
+  CHARGE,
+  HEAL
+}
+
+export struct StarRune {
+  x: float,
+  y: float,
+  speed: float,
+  lane: int,
+  size: int
+}
+
+export component Pose2D {
+  mut x: float = 0.0
+  mut y: float = 0.0
+}
+
+export component Velocity {
+  mut vx: float = 0.0
+  mut vy: float = 0.0
+}
+
+export component Collider {
+  mut radius: float = 10.0
+}
+
+export component Lifetime {
+  mut ttl: float = 0.0
+}
+
+export component Glow {
+  mut pulse: float = 0.0
+}
+
+export component Vitality {
+  mut hp: int = 1
+  mut maxHp: int = 1
+}
+
+export component BossMark {
+  const apex: boolean = true
+}
+
+export resource Archive {
+  mut booted: boolean = false
+  mut mode: Mode = Mode.TITLE
+
+  mut score: int = 0
+  mut bestScore: int = 0
+  mut combo: int = 0
+  mut comboTimer: float = 0.0
+  mut wave: int = 0
+  mut seal: float = 0.0
+  mut charge: float = 0.0
+  mut difficulty: int = 1
+  mut bossThreshold: int = 30
+  mut enemyCap: int = 7
+
+  mut presentationTime: float = 0.0
+  mut runTime: float = 0.0
+  mut spawnTimer: float = 1.4
+  mut titlePulse: float = 0.0
+  mut cursorGlow: float = 0.0
+  mut shake: float = 0.0
+  mut zoom: float = 1.0
+  mut bloomStrength: float = 0.55
+  mut bossActive: boolean = false
+  mut pausedLatch: boolean = false
+  mut fullscreenLatch: boolean = false
+  mut startLatch: boolean = false
+  mut settingsLatch: boolean = false
+  mut optionIndex: int = 0
+
+  mut screenShake: boolean = true
+  mut masterVolume: float = 0.8
+  mut musicVolume: float = 0.45
+  mut musicStarted: boolean = false
+  mut pulseSfxRequests: int = 0
+  mut shatterSfxRequests: int = 0
+  mut shardSfxRequests: int = 0
+
+  mut hoverStart: boolean = false
+  mut hoverSettings: boolean = false
+  mut hoverBack: boolean = false
+  mut selectedSetting: int = -1
+  mut tuningName: string = "ARCHIVIST"
+  mut stageTitle: string = "CATHEDRAL OF ECHOES"
+
+  mut surfaceWidth: int = 1440
+  mut surfaceHeight: int = 900
+
+  mut omens: int[] = []
+
+  mut stars: StarRune[] = [
+    StarRune { x: 84.0, y: 40.0, speed: 16.0, lane: 0, size: 2 },
+    StarRune { x: 188.0, y: 96.0, speed: 24.0, lane: 1, size: 3 },
+    StarRune { x: 286.0, y: 164.0, speed: 28.0, lane: 2, size: 2 },
+    StarRune { x: 402.0, y: 82.0, speed: 36.0, lane: 0, size: 4 },
+    StarRune { x: 510.0, y: 208.0, speed: 20.0, lane: 1, size: 2 },
+    StarRune { x: 634.0, y: 54.0, speed: 34.0, lane: 2, size: 3 },
+    StarRune { x: 764.0, y: 132.0, speed: 26.0, lane: 1, size: 2 },
+    StarRune { x: 888.0, y: 244.0, speed: 18.0, lane: 0, size: 2 },
+    StarRune { x: 996.0, y: 94.0, speed: 30.0, lane: 2, size: 4 },
+    StarRune { x: 1124.0, y: 208.0, speed: 42.0, lane: 1, size: 3 },
+    StarRune { x: 1260.0, y: 52.0, speed: 20.0, lane: 0, size: 2 },
+    StarRune { x: 1388.0, y: 172.0, speed: 32.0, lane: 2, size: 3 },
+    StarRune { x: 104.0, y: 604.0, speed: 48.0, lane: 1, size: 2 },
+    StarRune { x: 268.0, y: 540.0, speed: 22.0, lane: 0, size: 2 },
+    StarRune { x: 464.0, y: 684.0, speed: 40.0, lane: 2, size: 4 },
+    StarRune { x: 694.0, y: 628.0, speed: 26.0, lane: 1, size: 3 },
+    StarRune { x: 940.0, y: 724.0, speed: 44.0, lane: 2, size: 3 },
+    StarRune { x: 1206.0, y: 566.0, speed: 28.0, lane: 0, size: 2 }
+  ]
+
+  fn resetRun() {
+    mode = Mode.PLAYING
+    score = 0
+    combo = 0
+    comboTimer = 0.0
+    wave = 0
+    seal = 0.0
+    charge = 0.0
+    spawnTimer = 1.2
+    bossActive = false
+    shake = 0.0
+    zoom = 1.0
+  }
+
+  fn requestPulse() {
+    pulseSfxRequests += 1
+  }
+
+  fn requestBreak() {
+    shatterSfxRequests += 1
+  }
+
+  fn requestShard() {
+    shardSfxRequests += 1
+  }
+
+  fn difficultyName(): string {
+    if difficulty > 2 {
+      return "ORACLE"
+    }
+
+    if difficulty > 1 {
+      return "RIFT"
+    }
+
+    return "STILL"
+  }
+
+  fn cycleDifficulty() {
+    difficulty += 1
+    if difficulty > 3 {
+      difficulty = 1
+    }
+
+    if difficulty == 1 {
+      enemyCap = 7
+      bossThreshold = 30
+    } else if difficulty == 2 {
+      enemyCap = 9
+      bossThreshold = 38
+    } else {
+      enemyCap = 11
+      bossThreshold = 46
+    }
+
+    saveProfile()
+    requestPulse()
+  }
+
+  fn cycleBloom() {
+    if bloomStrength < 0.35 {
+      bloomStrength = 0.55
+    } else if bloomStrength < 0.7 {
+      bloomStrength = 0.88
+    } else {
+      bloomStrength = 0.22
+    }
+
+    saveProfile()
+    requestPulse()
+  }
+
+  fn stepMasterVolume() {
+    masterVolume += 0.1
+    if masterVolume > 1.0 {
+      masterVolume = 0.3
+    }
+    saveProfile()
+    requestPulse()
+  }
+
+  fn stepMusicVolume() {
+    musicVolume += 0.1
+    if musicVolume > 1.0 {
+      musicVolume = 0.2
+    }
+    saveProfile()
+    requestPulse()
+  }
+
+  fn toggleShake() {
+    screenShake = screenShake == false
+    saveProfile()
+    requestPulse()
+  }
+
+  fn loadRiftbook() {
+    let raw: FileTextBuffer = LoadFileText("prism_rift/riftbook.json")
+    let text: string = fileTextToString(raw)
+    UnloadFileText(raw)
+
+    if text == "" {
+      return
+    }
+
+    let doc: JsonValue = parseJson(text)
+
+    if jsonHas(doc, "tuningName") {
+      tuningName = jsonString(jsonGet(doc, "tuningName"))
+    }
+
+    if jsonHas(doc, "stageTitle") {
+      stageTitle = jsonString(jsonGet(doc, "stageTitle"))
+    }
+
+    if jsonHas(doc, "bossThreshold") {
+      bossThreshold = jsonInt(jsonGet(doc, "bossThreshold"))
+    }
+
+    if jsonHas(doc, "enemyCap") {
+      enemyCap = jsonInt(jsonGet(doc, "enemyCap"))
+    }
+
+    if jsonHas(doc, "defaultBloom") {
+      bloomStrength = jsonFloat(jsonGet(doc, "defaultBloom"))
+    }
+
+    if jsonHas(doc, "omens") {
+      let omensValue: JsonValue = jsonGet(doc, "omens")
+      if jsonKind(omensValue) == "array" {
+        omens.clear()
+        mut omenIndex: int = 0
+        while omenIndex < jsonSize(omensValue) {
+          omens.push(jsonInt(jsonAt(omensValue, omenIndex)))
+          omenIndex += 1
+        }
+      }
+    }
+  }
+
+  fn loadProfile() {
+    let raw: FileTextBuffer = LoadFileText("prism_rift.settings.json")
+    mut text: string = fileTextToString(raw)
+    UnloadFileText(raw)
+
+    if text == "" {
+      text = "{\"bestScore\":0,\"difficulty\":1,\"screenShake\":true,\"bloomStrength\":0.55,\"masterVolume\":0.8,\"musicVolume\":0.45}"
+      saveText("prism_rift.settings.json", text)
+    }
+
+    let doc: JsonValue = parseJson(text)
+
+    if jsonHas(doc, "bestScore") {
+      bestScore = jsonInt(jsonGet(doc, "bestScore"))
+    }
+
+    if jsonHas(doc, "difficulty") {
+      difficulty = jsonInt(jsonGet(doc, "difficulty"))
+    }
+
+    if jsonHas(doc, "screenShake") {
+      screenShake = jsonBool(jsonGet(doc, "screenShake"))
+    }
+
+    if jsonHas(doc, "bloomStrength") {
+      bloomStrength = jsonFloat(jsonGet(doc, "bloomStrength"))
+    }
+
+    if jsonHas(doc, "masterVolume") {
+      masterVolume = jsonFloat(jsonGet(doc, "masterVolume"))
+    }
+
+    if jsonHas(doc, "musicVolume") {
+      musicVolume = jsonFloat(jsonGet(doc, "musicVolume"))
+    }
+
+    if difficulty < 1 {
+      difficulty = 1
+    }
+
+    if difficulty > 3 {
+      difficulty = 3
+    }
+
+    if difficulty == 1 {
+      enemyCap = 7
+    } else if difficulty == 2 {
+      enemyCap = 9
+    } else {
+      enemyCap = 11
+    }
+  }
+
+  fn saveProfile() {
+    let payload: string =
+      "{\"bestScore\":" + toString(bestScore)
+      + ",\"difficulty\":" + toString(difficulty)
+      + ",\"screenShake\":" + toString(screenShake)
+      + ",\"bloomStrength\":" + toString(bloomStrength)
+      + ",\"masterVolume\":" + toString(masterVolume)
+      + ",\"musicVolume\":" + toString(musicVolume)
+      + "}"
+    saveText("prism_rift.settings.json", payload)
+  }
+}
+
+export fn screenMidX(): float {
+  return (screenWidth() as float) * 0.5
+}
+
+export fn screenMidY(): float {
+  return (screenHeight() as float) * 0.5
+}
+
+export fn clampf(value: float, minValue: float, maxValue: float): float {
+  if value < minValue {
+    return minValue
+  }
+
+  if value > maxValue {
+    return maxValue
+  }
+
+  return value
+}
+
+export fn pointerRect(): Rectangle {
+  return Rectangle(mouseX() as float, mouseY() as float, 1.0, 1.0)
+}
+
+export fn titleButtonRect(index: int): Rectangle {
+  let baseX: float = screenMidX() - 190.0
+  let baseY: float = 316.0 + (index as float) * 72.0
+  return Rectangle(baseX, baseY, 380.0, 54.0)
+}
+
+export fn settingsRowRect(index: int): Rectangle {
+  let baseX: float = screenMidX() - 230.0
+  let baseY: float = 286.0 + (index as float) * 62.0
+  return Rectangle(baseX, baseY, 460.0, 48.0)
+}
+
+export async fn cathedralBeat() {
+  while true {
+    Archive.cursorGlow = lerp(Archive.cursorGlow, 1.0, 0.32)
+    await wait(0.55)
+    Archive.cursorGlow = lerp(Archive.cursorGlow, 0.18, 0.45)
+    await wait(0.85)
+  }
+}
+
+export fn syncOrchestra(bus: AudioBus, pulse: Sound, shatter: Sound, shard: Sound, theme: Music) {
+  if Archive.musicStarted == false {
+    playMusicStream(theme)
+    Archive.musicStarted = true
+  }
+
+  updateMusicStream(theme)
+  setMusicVolume(theme, Archive.musicVolume * Archive.masterVolume)
+  setAudioBusVolume(bus, Archive.masterVolume)
+  setAudioBusPitch(bus, 1.0 + clampf(Archive.charge * 0.01, 0.0, 0.2))
+  setAudioBusPan(bus, 0.5 + sin(Archive.presentationTime * 0.3) * 0.08)
+
+  while Archive.pulseSfxRequests > 0 {
+    playSoundBus(bus, pulse)
+    Archive.pulseSfxRequests -= 1
+  }
+
+  while Archive.shatterSfxRequests > 0 {
+    playSoundBus(bus, shatter)
+    Archive.shatterSfxRequests -= 1
+  }
+
+  while Archive.shardSfxRequests > 0 {
+    playSoundBus(bus, shard)
+    Archive.shardSfxRequests -= 1
+  }
+}
+
+export fn presentCathedralBackdrop(
+  target: RenderTexture2D,
+  postShader: Shader,
+  postTimeLoc: int,
+  postBloomLoc: int,
+  postMatrixLoc: int,
+  altarShader: Shader,
+  altarModel: Model,
+  altarLight: Light
+) {
+  let width: int = Archive.surfaceWidth
+  let height: int = Archive.surfaceHeight
+  let drift: float = Archive.presentationTime * (0.35 + (Archive.difficulty as float) * 0.04)
+  let mouseBiasX: float = (((mouseX() as float) / (width as float)) - 0.5) * 2.8
+  let mouseBiasY: float = (((mouseY() as float) / (height as float)) - 0.5) * 1.5
+
+  let camera = Camera3D(
+    Vector3(sin(drift) * 8.5 + mouseBiasX, 4.8 + mouseBiasY, 12.5 + cos(drift * 1.2) * 1.8),
+    Vector3(0.0, 0.9, 0.0),
+    Vector3(0.0, 1.0, 0.0),
+    45.0,
+    0
+  )
+
+  let pointerRay = getMouseRay(Vector2(mouseX() as float, mouseY() as float), camera)
+  let altarBounds = BoundingBox(Vector3(-1.6, -2.1, -1.6), Vector3(1.6, 2.4, 1.6))
+  let pointerHit = Raycast3D(pointerRay, altarBounds)
+  if pointerHit.hit {
+    Archive.cursorGlow = lerp(Archive.cursorGlow, 1.0, 0.2)
+  }
+
+  let axis: Vector3 = cross(Vector3(1.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0))
+  let hoverLift: float = pointerHit.hit as int as float
+
+  beginTextureMode(target)
+
+  DRAW_RECT(0.0, 0.0, width as float, height as float, ColorHex("#04070E"))
+  DRAW_RECT(0.0, 0.0, width as float, 210.0, ColorHex("#08111F"))
+
+  beginMode3D(camera)
+  beginShaderMode(altarShader)
+  SetLight(altarShader, altarLight)
+
+  drawModel(
+    altarModel,
+    Vector3(0.0, 0.3 + sin(Archive.presentationTime * 1.5) * 0.16 + hoverLift * 0.18, 0.0),
+    2.0,
+    Color(220, 230, 255, 255)
+  )
+  drawCube(0.0, -1.6, 0.0, 8.0, 0.6, 8.0, ColorHex("#112038"))
+  drawCube(sin(drift * 1.5) * 4.6, 1.8, cos(drift * 1.5) * 4.6, 0.7, 0.7, 0.7, ColorHex("#52E3FF"))
+  drawCube(axis.x * 3.2, 3.2 + sin(drift * 2.0) * 0.4, axis.z * 3.2, 0.5, 0.5, 0.5, ColorHex("#FF8BEA"))
+  drawSphere(-sin(drift * 1.2) * 5.4, 2.4, -cos(drift * 1.2) * 5.4, 0.42, ColorHex("#FFE27A"))
+  endShaderMode()
+  endMode3D()
+
+  mut lane: int = 0
+  while lane < 11 {
+    let lineY: float = 160.0 + (lane as float) * 48.0 + sin(Archive.presentationTime * 0.7 + (lane as float) * 0.4) * 6.0
+    DRAW_RECT(0.0, lineY, width as float, 1.0, Color(34, 76 + lane * 8, 140 + lane * 4, 90))
+    lane += 1
+  }
+
+  for star in Archive.stars {
+    if star.lane == 0 {
+      DRAW_CIRCLE(star.x, star.y, star.size, ColorHex("#9AD5FF"))
+    } else if star.lane == 1 {
+      DRAW_CIRCLE(star.x, star.y, star.size + 1, ColorHex("#5BE3D4"))
+    } else {
+      DRAW_RECT(star.x - 1.0, star.y - 1.0, (star.size + 2) as float, (star.size + 2) as float, ColorHex("#FFD86A"))
+    }
+  }
+
+  endTextureMode()
+
+  setShaderValue(postShader, postTimeLoc, [Archive.presentationTime], 0)
+  setShaderValue(postShader, postBloomLoc, [Archive.bloomStrength + Archive.cursorGlow * 0.22], 0)
+  setShaderValueMatrix(postShader, postMatrixLoc, Matrix4x4())
+
+  beginShaderMode(postShader)
+  drawTexturePro(
+    target.texture,
+    Rectangle(0.0, 0.0, width as float, 0.0 - (height as float)),
+    Rectangle(
+      (width as float) * 0.5,
+      (height as float) * 0.5,
+      (width as float) * (1.0 + clampf(Archive.shake * 0.003, 0.0, 0.05)),
+      height as float
+    ),
+    Vector2((width as float) * 0.5, (height as float) * 0.5),
+    sin(Archive.presentationTime * 0.25) * Archive.cursorGlow * 1.4,
+    Color(255, 255, 255, 255)
+  )
+  endShaderMode()
+
+  drawTextureRec(
+    target.texture,
+    Rectangle((width as float) * 0.18, (height as float) * 0.2, (width as float) * 0.22, 0.0 - ((height as float) * 0.14)),
+    Vector2(26.0, (height as float) - 166.0),
+    Color(255, 255, 255, 90)
+  )
+}

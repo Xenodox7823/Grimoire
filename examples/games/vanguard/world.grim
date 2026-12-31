@@ -1,0 +1,182 @@
+export enum GamePhase {
+  TITLE,
+  PLAYING,
+  VICTORY,
+  GAMEOVER
+}
+
+export enum DroneKind {
+  SWARM,
+  LANCER,
+  SIEGE
+}
+
+export enum PickupKind {
+  CHARGE,
+  REPAIR,
+  OVERDRIVE
+}
+
+export struct StarLane {
+  x: float,
+  y: float,
+  speed: float,
+  radius: int,
+  stripe: int
+}
+
+export component Pose2D {
+  mut x: float = 0.0
+  mut y: float = 0.0
+}
+
+export component Velocity {
+  mut vx: float = 0.0
+  mut vy: float = 0.0
+}
+
+export component Collider {
+  mut radius: float = 10.0
+}
+
+export component Lifetime {
+  mut ttl: float = 0.0
+}
+
+export component Glow {
+  mut pulse: float = 0.0
+}
+
+export component Combatant {
+  mut hp: int = 1
+  mut maxHp: int = 1
+}
+
+export resource SaveVault {
+  mut loaded: boolean = false
+  mut archive: string = ""
+
+  fn loadArchive() {
+    if loaded {
+      return
+    }
+
+    archive = loadText("vanguard.save")
+    loaded = true
+  }
+
+  fn stampArchive() {
+    saveText("vanguard.save", "RIFT ACE ARCHIVE ONLINE")
+    archive = loadText("vanguard.save")
+  }
+}
+
+export resource Arena {
+  mut booted: boolean = false
+  mut phase: GamePhase = GamePhase.TITLE
+
+  mut score: int = 0
+  mut bestScore: int = 0
+  mut combo: int = 0
+  mut comboTimer: float = 0.0
+  mut wave: int = 1
+  mut lives: int = 5
+
+  mut runTime: float = 0.0
+  mut titlePulse: float = 0.0
+  mut spawnTimer: float = 1.3
+  mut frame: int = 0
+  mut hitFlash: float = 0.0
+  mut cameraShake: float = 0.0
+  mut overdrive: float = 0.0
+
+  mut startLatch: boolean = false
+  mut fullscreenLatch: boolean = false
+  mut bossDefeated: boolean = false
+  mut titanCoreActive: boolean = false
+
+  mut milestonePulses: int[] = []
+
+  mut stars: StarLane[] = [
+    StarLane { x: 94.0, y: 92.0, speed: 40.0, radius: 2, stripe: 1 },
+    StarLane { x: 168.0, y: 150.0, speed: 84.0, radius: 3, stripe: 2 },
+    StarLane { x: 244.0, y: 78.0, speed: 62.0, radius: 2, stripe: 1 },
+    StarLane { x: 348.0, y: 118.0, speed: 108.0, radius: 3, stripe: 3 },
+    StarLane { x: 436.0, y: 64.0, speed: 54.0, radius: 2, stripe: 1 },
+    StarLane { x: 552.0, y: 102.0, speed: 128.0, radius: 4, stripe: 3 },
+    StarLane { x: 664.0, y: 70.0, speed: 80.0, radius: 2, stripe: 2 },
+    StarLane { x: 792.0, y: 134.0, speed: 116.0, radius: 3, stripe: 3 },
+    StarLane { x: 856.0, y: 86.0, speed: 52.0, radius: 2, stripe: 1 },
+    StarLane { x: 120.0, y: 624.0, speed: 142.0, radius: 4, stripe: 3 },
+    StarLane { x: 284.0, y: 662.0, speed: 76.0, radius: 2, stripe: 2 },
+    StarLane { x: 820.0, y: 612.0, speed: 136.0, radius: 3, stripe: 3 },
+    StarLane { x: 1140.0, y: 180.0, speed: 44.0, radius: 1, stripe: 1 },
+    StarLane { x: 1202.0, y: 340.0, speed: 98.0, radius: 3, stripe: 2 },
+    StarLane { x: 1040.0, y: 540.0, speed: 156.0, radius: 4, stripe: 3 },
+    StarLane { x: 66.0, y: 488.0, speed: 104.0, radius: 3, stripe: 2 }
+  ]
+
+  fn resetRun() {
+    phase = GamePhase.PLAYING
+    score = 0
+    combo = 0
+    comboTimer = 0.0
+    wave = 1
+    lives = 5
+    spawnTimer = 1.0
+    hitFlash = 0.0
+    cameraShake = 0.0
+    overdrive = 0.0
+    bossDefeated = false
+    titanCoreActive = false
+    milestonePulses.clear()
+  }
+
+  fn trackPulse(value: int) {
+    milestonePulses.push(value)
+    if milestonePulses.length() > 12 {
+      milestonePulses.pop()
+    }
+  }
+}
+
+export fn screenMidX(): float {
+  return (screenWidth() as float) * 0.5
+}
+
+export fn screenMidY(): float {
+  return (screenHeight() as float) * 0.5
+}
+
+export fn clampf(value: float, minValue: float, maxValue: float): float {
+  if value < minValue {
+    return minValue
+  }
+
+  if value > maxValue {
+    return maxValue
+  }
+
+  return value
+}
+
+export fn circleHit(ax: float, ay: float, ar: float, bx: float, by: float, br: float): boolean {
+  let dx: float = ax - bx
+  let dy: float = ay - by
+  let radii: float = ar + br
+  return sqrt(dx * dx + dy * dy) <= radii
+}
+
+export fn grantKill(points: int) {
+  Arena.score += points
+  Arena.combo += 1
+  Arena.comboTimer = 2.4
+  Arena.cameraShake += 1.5
+  Arena.hitFlash = 0.18
+
+  if Arena.score > Arena.bestScore {
+    Arena.bestScore = Arena.score
+  }
+
+  Arena.trackPulse(18)
+}

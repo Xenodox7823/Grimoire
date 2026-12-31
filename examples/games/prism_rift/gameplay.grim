@@ -1,0 +1,245 @@
+import { Vector2, dot, normalize } from "std:math"
+import { Archive, DropKind, Mode, clampf, screenMidX, screenMidY } from "./world.grim"
+import { AnchorSeed, ArcSpark, EchoFiend, EchoPulse, EchoShard, PrismCore, PrismSeed, ScoutSeed, Seer, ShockRing, SigilBolt, WeaverSeed } from "./entities.grim"
+
+export fn clearField(
+  players: Seer[],
+  fiends: EchoFiend[],
+  bosses: PrismCore[],
+  bolts: SigilBolt[],
+  pulses: EchoPulse[],
+  shards: EchoShard[],
+  sparks: ArcSpark[],
+  rings: ShockRing[]
+) {
+  for player in players {
+    DESTROY player
+  }
+
+  for fiend in fiends {
+    DESTROY fiend
+  }
+
+  for boss in bosses {
+    DESTROY boss
+  }
+
+  for bolt in bolts {
+    DESTROY bolt
+  }
+
+  for pulse in pulses {
+    DESTROY pulse
+  }
+
+  for shard in shards {
+    DESTROY shard
+  }
+
+  for spark in sparks {
+    DESTROY spark
+  }
+
+  for ring in rings {
+    DESTROY ring
+  }
+}
+
+export fn emitBurst(x: float, y: float, count: int, tint: int) {
+  mut index: int = 0
+  while index < count {
+    let spark: ArcSpark = SPAWN ArcSpark()
+    spark.x = x
+    spark.y = y
+    spark.vx = (ROLL(-220, 220) as float) + sin((index as float) * 0.7) * 40.0
+    spark.vy = (ROLL(-220, 180) as float) + cos((index as float) * 0.8) * 34.0
+    spark.ttl = 0.22 + ((index % 5) as float) * 0.05
+    spark.size = 3.0 + ((index % 4) as float) * 1.7
+    spark.pulse = (ROLL(1, 60) as float) * 0.05
+    spark.tint = tint
+    index += 1
+  }
+}
+
+export fn emitRing(x: float, y: float) {
+  let ring: ShockRing = SPAWN ShockRing()
+  ring.x = x
+  ring.y = y
+  ring.ttl = 0.42
+  ring.radius = 10.0
+  ring.pulse = 1.0
+}
+
+export fn spawnPlayer() {
+  let player: Seer = SPAWN Seer()
+  player.x = screenMidX()
+  player.y = screenMidY() + 170.0
+  player.radius = 18.0
+  player.hp = 6
+  player.maxHp = 6
+  player.speed = 430.0
+  player.invuln = 1.0
+  player.focus = 0.0
+}
+
+export fn startRun(
+  players: Seer[],
+  fiends: EchoFiend[],
+  bosses: PrismCore[],
+  bolts: SigilBolt[],
+  pulses: EchoPulse[],
+  shards: EchoShard[],
+  sparks: ArcSpark[],
+  rings: ShockRing[]
+) {
+  clearField(players, fiends, bosses, bolts, pulses, shards, sparks, rings)
+  Archive.resetRun()
+  spawnPlayer()
+  Archive.requestPulse()
+}
+
+export fn spawnPlayerBolt(x: float, y: float, direction: Vector2, damage: int) {
+  let bolt: SigilBolt = SPAWN SigilBolt()
+  bolt.x = x
+  bolt.y = y
+  bolt.vx = direction.x * 720.0
+  bolt.vy = direction.y * 720.0
+  bolt.radius = 7.0
+  bolt.ttl = 1.3
+  bolt.damage = damage
+  bolt.pulse = 1.0
+}
+
+export fn spawnEnemyPulse(x: float, y: float, direction: Vector2, speed: float, damage: int) {
+  let pulse: EchoPulse = SPAWN EchoPulse()
+  pulse.x = x
+  pulse.y = y
+  pulse.vx = direction.x * speed
+  pulse.vy = direction.y * speed
+  pulse.radius = 9.0
+  pulse.ttl = 2.4
+  pulse.damage = damage
+}
+
+export fn spawnShard(x: float, y: float, kind: DropKind, value: int) {
+  let shard: EchoShard = SPAWN EchoShard()
+  shard.x = x
+  shard.y = y
+  shard.vx = (ROLL(-80, 80) as float)
+  shard.vy = (ROLL(40, 140) as float)
+  shard.ttl = 9.0
+  shard.radius = 14.0
+  shard.kind = kind
+  shard.value = value
+}
+
+export fn awardPoints(value: int) {
+  Archive.score += value
+  Archive.combo += 1
+  Archive.comboTimer = 2.5
+  Archive.seal += value as float
+  Archive.charge += value as float * 0.3
+
+  if Archive.score > Archive.bestScore {
+    Archive.bestScore = Archive.score
+    Archive.saveProfile()
+  }
+
+  if Archive.charge > 12.0 {
+    Archive.charge = 12.0
+  }
+
+  Archive.requestShard()
+}
+
+export fn harmPlayer(player: Seer, amount: int) {
+  if player.invuln > 0.0 {
+    return
+  }
+
+  player.hp -= amount
+  player.invuln = 0.85
+  Archive.combo = 0
+  Archive.comboTimer = 0.0
+  Archive.charge = clampf(Archive.charge - 2.0, 0.0, 12.0)
+  Archive.shake += 10.0
+  emitBurst(player.x, player.y, 16, 2)
+  emitRing(player.x, player.y)
+  Archive.requestBreak()
+
+  if player.hp < 1 {
+    Archive.mode = Mode.GAMEOVER
+  }
+}
+
+export fn deployScoutPair(seed: int) {
+  let lead: EchoFiend = instantiate(ScoutSeed)
+  let mirror: EchoFiend = clone(ScoutSeed)
+  let pair = [lead, mirror]
+  ref first = pair[0]
+  const count: int = pair.length()
+
+  first.x = 140.0 + (seed as float) * 70.0
+  first.y = -60.0
+  first.drift = seed as float
+  first.fireCooldown = 1.3 - (count as float) * 0.05
+
+  mirror.x = (screenWidth() as float) - first.x
+  mirror.y = -96.0
+  mirror.drift = (seed as float) + 1.8
+  mirror.fireCooldown = 1.0
+}
+
+export fn deployWeaverArc(seed: int) {
+  let left: EchoFiend = instantiate(WeaverSeed)
+  let center: EchoFiend = clone(WeaverSeed)
+  let right: EchoFiend = clone(WeaverSeed)
+
+  left.x = 180.0
+  left.y = -90.0 - (seed as float) * 28.0
+  left.drift = 0.6
+  left.fireCooldown = 1.0
+
+  center.x = screenMidX()
+  center.y = -128.0
+  center.drift = 1.3
+  center.fireCooldown = 1.4
+
+  right.x = (screenWidth() as float) - 180.0
+  right.y = -90.0 - (seed as float) * 28.0
+  right.drift = 2.0
+  right.fireCooldown = 1.0
+}
+
+export fn deployAnchor(seed: int) {
+  let anchor: EchoFiend = instantiate(AnchorSeed)
+  anchor.x = screenMidX() + sin(seed as float) * 220.0
+  anchor.y = -120.0
+  anchor.drift = 0.0
+  anchor.fireCooldown = 0.75
+}
+
+export fn spawnBossCore() {
+  let boss: PrismCore = instantiate(PrismSeed)
+  boss.x = screenMidX()
+  boss.y = -180.0
+  boss.vx = 0.0
+  boss.vy = 32.0
+  boss.drift = 0.0
+  boss.phaseTimer = 0.0
+  Archive.bossActive = true
+  Archive.wave = 99
+  Archive.requestPulse()
+}
+
+export fn playerAimHarmony(player: Seer): float {
+  let aim: Vector2 = Vector2(player.aimX, player.aimY)
+  let move: Vector2 = Vector2(player.vx, player.vy)
+
+  if abs(move.x) + abs(move.y) < 0.01 {
+    return 0.0
+  }
+
+  let unitMove: Vector2 = normalize(move)
+  return dot(unitMove, aim)
+}

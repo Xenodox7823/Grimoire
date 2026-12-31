@@ -1,0 +1,86 @@
+import { Collider, Combatant, DroneKind, Glow, Lifetime, PickupKind, Pose2D, Velocity } from "./world.grim"
+
+export entity PlayerShip {
+  use Pose2D
+  use Velocity
+  use Collider
+  use Glow
+  use Combatant
+
+  mut thrust: float = 520.0
+  mut fireCooldown: float = 0.0
+  mut dashCooldown: float = 0.0
+  mut invuln: float = 0.0
+  mut bank: float = 0.0
+}
+
+export entity PlasmaBolt {
+  use Pose2D
+  use Velocity
+  use Collider
+  use Lifetime
+  use Glow
+
+  mut damage: int = 1
+}
+
+export entity EnemyBolt {
+  use Pose2D
+  use Velocity
+  use Collider
+  use Lifetime
+  use Glow
+
+  mut damage: int = 1
+}
+
+export entity EnemyDrone {
+  use Pose2D
+  use Velocity
+  use Collider
+  use Glow
+  use Combatant
+
+  mut kind: DroneKind = DroneKind.SWARM
+  mut drift: float = 0.0
+  mut fireCooldown: float = 0.0
+}
+
+export entity Titan {
+  use Pose2D
+  use Velocity
+  use Collider
+  use Glow
+  use Combatant
+
+  mut fireCooldown: float = 0.0
+  mut drift: float = 0.0
+}
+
+export entity PickupOrb {
+  use Pose2D
+  use Velocity
+  use Collider
+  use Lifetime
+  use Glow
+
+  mut kind: PickupKind = PickupKind.CHARGE
+}
+
+export entity BurstParticle {
+  use Pose2D
+  use Velocity
+  use Lifetime
+  use Glow
+
+  mut size: float = 5.0
+  mut tint: int = 0
+}
+
+export entity Shockwave {
+  use Pose2D
+  use Lifetime
+  use Glow
+
+  mut radius: float = 0.0
+}
