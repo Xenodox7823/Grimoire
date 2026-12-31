@@ -2,12 +2,43 @@
   "$schema": "./schemas/package.schema.json",
   "name": "grimoire",
   "version": "1.0.0",
-  "private": true,
-  "description": "Grimoire compiler and tooling workspace.",
+  "description": "Game-development programming language with ECS syntax that transpiles to C++20 with Raylib bindings.",
+  "license": "MIT",
+  "author": "XenoDox7823",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Xenodox7823/Grimoire.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Xenodox7823/Grimoire/issues"
+  },
+  "homepage": "https://github.com/Xenodox7823/Grimoire#readme",
+  "keywords": [
+    "grimoire",
+    "game-dev",
+    "ecs",
+    "compiler",
+    "transpiler",
+    "cpp20",
+    "raylib",
+    "programming-language",
+    "lsp"
+  ],
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
   "bin": {
     "grim": "./dist/src/cli/grim.js"
   },
-
+  "files": [
+    "dist/src/**",
+    "src/runtime/**",
+    "tools/bundle-assets.mjs",
+    "schemas/**",
+    "LICENSE",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node dist/tests/run-tests.js",

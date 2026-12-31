@@ -1,6 +1,13 @@
+<p align="center">
+  <img src="icons/grimoire-logo.png" alt="Grimoire logo" width="120" />
+</p>
+
 # Grimoire
 
-Grimoire is a game-development programming language with ECS-oriented syntax that transpiles to **C++20** with **Raylib** bindings.
+[![CI](https://github.com/Xenodox7823/Grimoire/actions/workflows/ci.yml/badge.svg)](https://github.com/Xenodox7823/Grimoire/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+Grimoire is an open-source game-development programming language with ECS-oriented syntax that transpiles to **C++20** with **Raylib** bindings.
 
 ## Capabilities
 
@@ -32,3 +39,13 @@ npm run grim -- build examples/games/vanguard.grim -o build/vanguard.exe
 - Project config schema: [schemas/grimoire.config.schema.json](schemas/grimoire.config.schema.json)
 - Coding agent guide: [AGENTS.md](AGENTS.md)
 - Grimoire workspace skill: [.agents/skills/grimoire/SKILL.md](.agents/skills/grimoire/SKILL.md)
+
+## Contributing & Community
+
+- [Contributing Guide](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Security Policy](SECURITY.md)
+
+## License
+
+Licensed under the [MIT License](LICENSE) © 2027 XenoDox7823.
