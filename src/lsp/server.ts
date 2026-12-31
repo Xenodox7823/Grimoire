@@ -173,6 +173,36 @@ const CORE_COMPLETIONS: readonly LspCompletionItem[] = [
     insertText: "continue",
   },
   {
+    label: "playSynth",
+    kind: LSP_COMPLETION_KIND_KEYWORD,
+    detail: "Procedural SFX synthesizer: playSynth(freqStart, freqEnd, duration, volume, waveKind).",
+  },
+  {
+    label: "beginBlendMode",
+    kind: LSP_COMPLETION_KIND_KEYWORD,
+    detail: "Switch Raylib blend mode (0=alpha, 1=additive, 2=multiplied).",
+  },
+  {
+    label: "endBlendMode",
+    kind: LSP_COMPLETION_KIND_KEYWORD,
+    detail: "Restore default alpha blending.",
+  },
+  {
+    label: "voxelGenerate",
+    kind: LSP_COMPLETION_KIND_KEYWORD,
+    detail: "Generate procedural chunked voxel terrain: voxelGenerate(radiusChunks, seed).",
+  },
+  {
+    label: "voxelDraw",
+    kind: LSP_COMPLETION_KIND_KEYWORD,
+    detail: "Render face-culled voxel chunks around a camera position.",
+  },
+  {
+    label: "loadShaderFromMemory",
+    kind: LSP_COMPLETION_KIND_KEYWORD,
+    detail: "Compile GLSL shaders directly from string literals or variables.",
+  },
+  {
     label: "Key",
     kind: LSP_COMPLETION_KIND_ENUM,
     detail: "Typed Raylib keyboard key enum (e.g. Key.SPACE, Key.ENTER).",

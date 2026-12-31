@@ -1,6 +1,7 @@
 // CHRONO SHARD — Neon twin-stick time-dilation arena survivor built in Grimoire.
-// Showcases: query-bundle structs, typed Key enum, break/continue, ?? null-coalescing,
-// Color/ColorHex rendering, procedural particles/shockwaves/afterimages, and std:math/std:physics.
+// Showcases: additive neon glow (beginBlendMode), crisp vector ships/rings/lines,
+// vertical sky gradients, rounded HUD, procedural synth SFX + synthwave beat (playSynth),
+// query-bundle structs, typed Key.*, break/continue, ?? null-coalescing, deferred DESTROY.
 
 import { Vector2, lerp } from "std:math"
 import { CircleOverlap } from "std:physics"
@@ -28,6 +29,8 @@ resource GameState {
   mut combo: int = 0
   mut comboTimer: float = 0.0
   mut time: float = 0.0
+  mut beatTimer: float = 0.0
+  mut beatStep: int = 0
   mut spawnTimer: float = 0.7
   mut waveTimer: float = 0.0
   mut chronoEnergy: float = 100.0
@@ -35,7 +38,6 @@ resource GameState {
   mut shake: float = 0.0
   mut hitFlash: float = 0.0
   mut initialized: boolean = false
-  mut pauseLatch: boolean = false
   mut wardenSpawnedForWave: int = 0
 }
 
@@ -130,8 +132,10 @@ entity Ring {
 entity Ghost {
   mut x: float = 0.0
   mut y: float = 0.0
+  mut aimX: float = 1.0
+  mut aimY: float = 0.0
   mut radius: float = 14.0
-  mut ttl: float = 0.22
+  mut ttl: float = 0.24
 }
 
 struct ChronoEntities {
@@ -158,15 +162,15 @@ fn clampf(value: float, low: float, high: float): float {
 fn emitSparks(x: float, y: float, count: int, tint: int, speedScale: float) {
   mut i: int = 0
   while i < count {
-    let angle: float = ((ROLL(0, 628) as float) / 100.0)
-    let spd: float = ((ROLL(70, 260) as float) * speedScale)
-    let life: float = 0.2 + ((ROLL(0, 30) as float) / 100.0)
+    let angle: float = (ROLL(0, 628) as float) / 100.0
+    let spd: float = (ROLL(80, 320) as float) * speedScale
+    let life: float = 0.22 + ((ROLL(0, 30) as float) / 100.0)
     let s: Spark = SPAWN Spark()
     s.x = x
     s.y = y
     s.vx = cos(angle) * spd
     s.vy = sin(angle) * spd
-    s.size = 2.5 + ((ROLL(0, 35) as float) / 10.0)
+    s.size = 2.4 + ((ROLL(0, 32) as float) / 10.0)
     s.ttl = life
     s.maxTtl = life
     s.tint = tint
@@ -187,9 +191,9 @@ fn emitRing(x: float, y: float, startRadius: float, growth: float, life: float, 
 
 fn spawnBolt(x: float, y: float, dx: float, dy: float, boosted: boolean) {
   let b: Bolt = SPAWN Bolt()
-  let spd: float = 780.0
-  b.x = x + dx * 18.0
-  b.y = y + dy * 18.0
+  let spd: float = 820.0
+  b.x = x + dx * 20.0
+  b.y = y + dy * 20.0
   b.vx = dx * spd
   b.vy = dy * spd
   b.radius = 5.0
@@ -215,7 +219,7 @@ fn spawnEnemyOrb(x: float, y: float, dx: float, dy: float, spd: float) {
 fn spawnShard(x: float, y: float, value: int) {
   let sh: Shard = SPAWN Shard()
   let angle: float = (ROLL(0, 628) as float) / 100.0
-  let spd: float = ROLL(35, 110) as float
+  let spd: float = ROLL(45, 130) as float
   sh.x = x
   sh.y = y
   sh.vx = cos(angle) * spd
@@ -299,6 +303,8 @@ fn startNewRun(ecs: ChronoEntities) {
   GameState.kills = 0
   GameState.combo = 0
   GameState.comboTimer = 0.0
+  GameState.beatTimer = 0.0
+  GameState.beatStep = 0
   GameState.spawnTimer = 0.5
   GameState.waveTimer = 0.0
   GameState.chronoEnergy = 100.0
@@ -310,7 +316,8 @@ fn startNewRun(ecs: ChronoEntities) {
   let pilot: Pilot = SPAWN Pilot()
   pilot.x = (screenWidth() as float) * 0.5
   pilot.y = (screenHeight() as float) * 0.5
-  emitRing(pilot.x, pilot.y, 16.0, 320.0, 0.5, 0)
+  emitRing(pilot.x, pilot.y, 16.0, 360.0, 0.55, 0)
+  playSynth(260.0, 620.0, 0.25, 0.22, 3)
 }
 
 fn updateBestScores() {
@@ -337,21 +344,51 @@ fn awardKill(x: float, y: float, basePoints: int, isWarden: boolean) {
   updateBestScores()
 
   if isWarden {
-    GameState.shake = 14.0
+    GameState.shake = 15.0
     GameState.chronoEnergy = clampf(GameState.chronoEnergy + 45.0, 0.0, 100.0)
-    emitSparks(x, y, 26, 2, 1.6)
-    emitRing(x, y, 24.0, 420.0, 0.65, 2)
+    emitSparks(x, y, 28, 2, 1.7)
+    emitRing(x, y, 24.0, 480.0, 0.7, 2)
+    emitRing(x, y, 12.0, 310.0, 0.5, 0)
+    playSynth(180.0, 28.0, 0.55, 0.34, 4)
+    playSynth(110.0, 38.0, 0.42, 0.28, 2)
     mut s: int = 0
     while s < 5 {
       spawnShard(x, y, 25)
       s += 1
     }
   } else {
-    GameState.shake = clampf(GameState.shake + 4.0, 0.0, 12.0)
+    GameState.shake = clampf(GameState.shake + 4.5, 0.0, 12.0)
     GameState.chronoEnergy = clampf(GameState.chronoEnergy + 7.0, 0.0, 100.0)
-    emitSparks(x, y, 10, 1, 1.0)
-    emitRing(x, y, 12.0, 220.0, 0.35, 1)
+    emitSparks(x, y, 12, 1, 1.05)
+    emitRing(x, y, 12.0, 240.0, 0.36, 1)
+    playSynth(260.0, 56.0, 0.2, 0.22, 4)
     spawnShard(x, y, 12)
+  }
+}
+
+fn stepSynthwaveBeat(dt: float) {
+  mut stepDur: float = 0.22
+  if GameState.chronoActive {
+    stepDur = 0.38
+  }
+  GameState.beatTimer -= dt
+  if GameState.beatTimer > 0.0 {
+    return
+  }
+  GameState.beatTimer = stepDur
+  let step: int = GameState.beatStep % 8
+  GameState.beatStep += 1
+
+  mut pitchScale: float = 1.0
+  if GameState.chronoActive {
+    pitchScale = 0.65
+  }
+  if step == 0 || step == 4 {
+    playSynth(92.0 * pitchScale, 42.0 * pitchScale, 0.14, 0.15, 0)
+  } else if step == 2 || step == 6 {
+    playSynth(110.0 * pitchScale, 108.0 * pitchScale, 0.11, 0.08, 3)
+  } else if step == 7 {
+    playSynth(146.0 * pitchScale, 144.0 * pitchScale, 0.1, 0.07, 3)
   }
 }
 
@@ -399,13 +436,15 @@ system DirectorSystem {
       return
     }
 
-    // Chronoshift time-dilation toggle/hold
+    stepSynthwaveBeat(dt)
+
     let wantChrono: boolean = keyDown(Key.SPACE)
     if wantChrono && GameState.chronoEnergy > 4.0 {
       if GameState.chronoActive == false {
         GameState.chronoActive = true
+        playSynth(420.0, 82.0, 0.32, 0.24, 3)
         for p in ecs.players {
-          emitRing(p.x, p.y, 18.0, 520.0, 0.45, 0)
+          emitRing(p.x, p.y, 18.0, 560.0, 0.5, 0)
           break
         }
       }
@@ -432,8 +471,9 @@ system DirectorSystem {
       GameState.waveTimer = 0.0
       GameState.wave += 1
       updateBestScores()
+      playSynth(330.0, 660.0, 0.3, 0.22, 3)
       for p in ecs.players {
-        emitRing(p.x, p.y, 20.0, 600.0, 0.6, 0)
+        emitRing(p.x, p.y, 20.0, 640.0, 0.65, 0)
         break
       }
     }
@@ -441,6 +481,7 @@ system DirectorSystem {
     if (GameState.wave % 2) == 0 && GameState.wardenSpawnedForWave != GameState.wave {
       GameState.wardenSpawnedForWave = GameState.wave
       spawnFoe(FoeKind.WARDEN, w, h)
+      playSynth(120.0, 54.0, 0.45, 0.26, 2)
     }
 
     GameState.spawnTimer -= dt
@@ -511,34 +552,35 @@ system PilotSystem {
       }
 
       if (keyDown(Key.LEFT_SHIFT) || mouseClicked(1)) && p.dashCooldown <= 0.0 {
-        let dashX: float = moveX
-        let dashY: float = moveY
         if moveLen <= 0.001 {
-          p.vx = p.aimX * 920.0
-          p.vy = p.aimY * 920.0
+          p.vx = p.aimX * 960.0
+          p.vy = p.aimY * 960.0
         } else {
-          p.vx = dashX * 920.0
-          p.vy = dashY * 920.0
+          p.vx = moveX * 960.0
+          p.vy = moveY * 960.0
         }
         p.dashTimer = 0.16
-        p.dashCooldown = 0.85
+        p.dashCooldown = 0.82
         p.invuln = 0.28
-        emitRing(p.x, p.y, 10.0, 240.0, 0.28, 0)
+        emitRing(p.x, p.y, 10.0, 260.0, 0.28, 0)
+        playSynth(560.0, 140.0, 0.18, 0.22, 4)
       }
 
       if p.dashTimer > 0.0 {
         p.dashTimer -= dt
         p.ghostTimer -= dt
         if p.ghostTimer <= 0.0 {
-          p.ghostTimer = 0.03
+          p.ghostTimer = 0.025
           let g: Ghost = SPAWN Ghost()
           g.x = p.x
           g.y = p.y
+          g.aimX = p.aimX
+          g.aimY = p.aimY
           g.radius = p.radius
-          g.ttl = 0.22
+          g.ttl = 0.24
         }
       } else {
-        let moveSpeed: float = 340.0
+        let moveSpeed: float = 350.0
         p.vx = lerp(p.vx, moveX * moveSpeed, clampf(dt * 14.0, 0.0, 1.0))
         p.vy = lerp(p.vy, moveY * moveSpeed, clampf(dt * 14.0, 0.0, 1.0))
       }
@@ -549,6 +591,11 @@ system PilotSystem {
       if mouseDown(0) && p.fireCooldown <= 0.0 {
         let overdrive: boolean = GameState.combo >= 8 || GameState.chronoActive
         spawnBolt(p.x, p.y, p.aimX, p.aimY, overdrive)
+        if overdrive {
+          playSynth(1080.0, 240.0, 0.09, 0.14, 1)
+        } else {
+          playSynth(880.0, 190.0, 0.075, 0.12, 1)
+        }
         if GameState.combo >= 6 {
           let spread: float = 0.14
           let lx: float = p.aimX * cos(spread) - p.aimY * sin(spread)
@@ -575,10 +622,9 @@ system MotionAndCombatSystem {
     }
 
     let rawDt: float = clampf(getDeltaTime(), 0.0, 0.05)
-    let worldScale: float = 1.0
     let w: float = screenWidth() as float
     let h: float = screenHeight() as float
-    mut worldDt: float = rawDt * worldScale
+    mut worldDt: float = rawDt
     if GameState.chronoActive {
       worldDt = rawDt * 0.32
     }
@@ -591,7 +637,6 @@ system MotionAndCombatSystem {
       break
     }
 
-    // Bolts move at full speed even during Chronoshift.
     for b in ecs.bolts {
       if b.dead {
         continue
@@ -629,7 +674,6 @@ system MotionAndCombatSystem {
       }
     }
 
-    // Enemy orbs
     for o in ecs.enemyOrbs {
       if o.dead {
         continue
@@ -653,6 +697,7 @@ system MotionAndCombatSystem {
           GameState.shake = 12.0
           GameState.combo = 0
           emitSparks(p.x, p.y, 14, 1, 1.3)
+          playSynth(140.0, 36.0, 0.3, 0.32, 2)
           o.dead = true
           if p.hp <= 0 {
             updateBestScores()
@@ -663,7 +708,6 @@ system MotionAndCombatSystem {
       }
     }
 
-    // Enemies
     for f in ecs.foes {
       if f.dead || f.hp <= 0 {
         continue
@@ -704,6 +748,7 @@ system MotionAndCombatSystem {
           let spread: float = 0.28
           spawnEnemyOrb(f.x, f.y, nx * cos(spread) - ny * sin(spread), nx * sin(spread) + ny * cos(spread), 235.0)
           spawnEnemyOrb(f.x, f.y, nx * cos(-spread) - ny * sin(-spread), nx * sin(-spread) + ny * cos(-spread), 235.0)
+          playSynth(300.0, 110.0, 0.14, 0.14, 2)
         }
       }
 
@@ -717,8 +762,9 @@ system MotionAndCombatSystem {
           GameState.hitFlash = 1.0
           GameState.shake = 14.0
           GameState.combo = 0
-          emitRing(p.x, p.y, 16.0, 380.0, 0.42, 1)
-          emitSparks(p.x, p.y, 16, 1, 1.35)
+          emitRing(p.x, p.y, 16.0, 420.0, 0.45, 1)
+          emitSparks(p.x, p.y, 18, 1, 1.4)
+          playSynth(140.0, 32.0, 0.35, 0.34, 2)
           if p.hp <= 0 {
             updateBestScores()
             GameState.phase = Phase.GAMEOVER
@@ -728,7 +774,6 @@ system MotionAndCombatSystem {
       }
     }
 
-    // Energy shards with magnetic pull
     for sh in ecs.shards {
       if sh.dead {
         continue
@@ -742,8 +787,8 @@ system MotionAndCombatSystem {
       let dx: float = px - sh.x
       let dy: float = py - sh.y
       let dist: float = sqrt(dx * dx + dy * dy)
-      if dist < 175.0 && dist > 1.0 {
-        let pull: float = 480.0
+      if dist < 190.0 && dist > 1.0 {
+        let pull: float = 520.0
         sh.vx = lerp(sh.vx, (dx / dist) * pull, clampf(rawDt * 9.0, 0.0, 1.0))
         sh.vy = lerp(sh.vy, (dy / dist) * pull, clampf(rawDt * 9.0, 0.0, 1.0))
       } else {
@@ -754,17 +799,18 @@ system MotionAndCombatSystem {
       sh.y += sh.vy * rawDt
 
       for p in ecs.players {
-        if CircleOverlap(Vector2(sh.x, sh.y), sh.radius + 6.0, Vector2(p.x, p.y), p.radius) {
+        if CircleOverlap(Vector2(sh.x, sh.y), sh.radius + 7.0, Vector2(p.x, p.y), p.radius) {
           GameState.score += sh.value
           GameState.chronoEnergy = clampf(GameState.chronoEnergy + 5.0, 0.0, 100.0)
           updateBestScores()
+          let chimeBase: float = 640.0 + ((GameState.combo % 12) as float) * 32.0
+          playSynth(chimeBase, chimeBase * 1.9, 0.11, 0.14, 0)
           sh.dead = true
           break
         }
       }
     }
 
-    // Visual effects
     for sp in ecs.sparks {
       sp.x += sp.vx * rawDt
       sp.y += sp.vy * rawDt
@@ -824,140 +870,187 @@ system RenderSystem {
     let shakeX: float = sin(GameState.time * 61.0) * GameState.shake
     let shakeY: float = cos(GameState.time * 47.0) * GameState.shake
 
-    // Background & animated synthwave grid
+    // Deep vertical gradient backdrop
     if GameState.chronoActive {
-      DRAW_RECT(0.0, 0.0, w, h, ColorHex("#041423"))
+      drawGradientV(0.0, 0.0, w, h, ColorHex("#021627"), ColorHex("#092C44"))
     } else {
-      DRAW_RECT(0.0, 0.0, w, h, ColorHex("#070916"))
+      drawGradientV(0.0, 0.0, w, h, ColorHex("#050614"), ColorHex("#140826"))
     }
 
-    mut gridColor: Color = Color(32, 46, 98, 95)
+    // Crisp vector synthwave grid
+    mut gridColor: Color = Color(48, 66, 138, 70)
     if GameState.chronoActive {
-      gridColor = Color(24, 180, 230, 95)
+      gridColor = Color(36, 210, 255, 85)
     }
 
     let step: float = 64.0
-    let offsetX: float = ((GameState.time * 18.0) as int % 64) as float
+    let offsetX: float = ((GameState.time * 22.0) as int % 64) as float
     mut gx: float = -step + offsetX
     while gx < w + step {
-      DRAW_RECT(gx + shakeX * 0.2, 0.0, 1.0, h, gridColor)
+      drawLine(gx + shakeX * 0.25, 0.0, gx + shakeX * 0.25, h, 1.0, gridColor)
       gx += step
     }
 
-    let offsetY: float = ((GameState.time * 24.0) as int % 64) as float
+    let offsetY: float = ((GameState.time * 28.0) as int % 64) as float
     mut gy: float = -step + offsetY
     while gy < h + step {
-      DRAW_RECT(0.0, gy + shakeY * 0.2, w, 1.0, gridColor)
+      drawLine(0.0, gy + shakeY * 0.25, w, gy + shakeY * 0.25, 1.0, gridColor)
       gy += step
     }
 
-    // Shockwave rings
+    // Additive neon layer for real luminous bloom feel!
+    beginBlendMode(1)
+
+    // Shockwave rings (hollow vector rings!)
     for r in ecs.rings {
       let ratio: float = clampf(r.ttl / r.maxTtl, 0.0, 1.0)
-      let alpha: int = (ratio * 150.0) as int
+      let alpha: int = (ratio * 220.0) as int
+      let thick: float = 2.0 + ratio * 6.0
       if r.tint == 0 {
-        DRAW_CIRCLE(r.x + shakeX, r.y + shakeY, r.radius, Color(56, 226, 255, alpha / 2))
+        drawRing(r.x + shakeX, r.y + shakeY, r.radius - thick, r.radius, 0.0, 360.0, Color(56, 232, 255, alpha))
       } else if r.tint == 1 {
-        DRAW_CIRCLE(r.x + shakeX, r.y + shakeY, r.radius, Color(255, 86, 130, alpha / 2))
+        drawRing(r.x + shakeX, r.y + shakeY, r.radius - thick, r.radius, 0.0, 360.0, Color(255, 84, 140, alpha))
       } else {
-        DRAW_CIRCLE(r.x + shakeX, r.y + shakeY, r.radius, Color(210, 110, 255, alpha / 2))
+        drawRing(r.x + shakeX, r.y + shakeY, r.radius - thick, r.radius, 0.0, 360.0, Color(216, 118, 255, alpha))
       }
     }
 
     // Dash afterimages
     for g in ecs.ghosts {
-      let alpha: int = (clampf(g.ttl / 0.22, 0.0, 1.0) * 140.0) as int
-      DRAW_CIRCLE(g.x + shakeX, g.y + shakeY, g.radius, Color(64, 232, 255, alpha))
+      let alpha: int = (clampf(g.ttl / 0.24, 0.0, 1.0) * 160.0) as int
+      let gxPos: float = g.x + shakeX
+      let gyPos: float = g.y + shakeY
+      let tipX: float = gxPos + g.aimX * 20.0
+      let tipY: float = gyPos + g.aimY * 20.0
+      let backX: float = gxPos - g.aimX * 14.0
+      let backY: float = gyPos - g.aimY * 14.0
+      let sideX: float = -g.aimY * 13.0
+      let sideY: float = g.aimX * 13.0
+      drawTriangle(tipX, tipY, backX - sideX, backY - sideY, backX + sideX, backY + sideY, Color(64, 232, 255, alpha))
     }
 
-    // Shards
+    // Glowing energy shards
     for sh in ecs.shards {
-      let r: float = sh.radius + sin(sh.pulse) * 1.6
-      DRAW_CIRCLE(sh.x + shakeX, sh.y + shakeY, r + 3.0, Color(255, 226, 110, 65))
-      DRAW_CIRCLE(sh.x + shakeX, sh.y + shakeY, r, ColorHex("#FFE26E"))
+      let r: float = sh.radius + sin(sh.pulse) * 1.8
+      let sx: float = sh.x + shakeX
+      let sy: float = sh.y + shakeY
+      DRAW_CIRCLE(sx, sy, r + 9.0, Color(255, 224, 110, 55))
+      DRAW_CIRCLE(sx, sy, r, ColorHex("#FFE97A"))
     }
 
-    // Player bolts
+    // Glowing laser bolts with motion trails
     for b in ecs.bolts {
+      let bx: float = b.x + shakeX
+      let by: float = b.y + shakeY
+      let tailX: float = bx - b.vx * 0.032
+      let tailY: float = by - b.vy * 0.032
       if b.boosted {
-        DRAW_CIRCLE(b.x + shakeX, b.y + shakeY, b.radius + 4.0, Color(110, 255, 255, 95))
-        DRAW_CIRCLE(b.x + shakeX, b.y + shakeY, b.radius, ColorHex("#FFFFFF"))
+        drawLine(tailX, tailY, bx, by, 10.0, Color(80, 255, 255, 110))
+        drawLine(tailX, tailY, bx, by, 4.0, ColorHex("#FFFFFF"))
       } else {
-        DRAW_CIRCLE(b.x + shakeX, b.y + shakeY, b.radius + 3.0, Color(52, 228, 255, 85))
-        DRAW_CIRCLE(b.x + shakeX, b.y + shakeY, b.radius, ColorHex("#74F2FF"))
+        drawLine(tailX, tailY, bx, by, 7.0, Color(50, 220, 255, 100))
+        drawLine(tailX, tailY, bx, by, 2.8, ColorHex("#A8FAFF"))
       }
     }
 
-    // Enemy orbs
+    // Glowing enemy orbs
     for o in ecs.enemyOrbs {
-      DRAW_CIRCLE(o.x + shakeX, o.y + shakeY, o.radius + 4.0, Color(255, 65, 110, 90))
-      DRAW_CIRCLE(o.x + shakeX, o.y + shakeY, o.radius, ColorHex("#FF5E8E"))
+      let ox: float = o.x + shakeX
+      let oy: float = o.y + shakeY
+      DRAW_CIRCLE(ox, oy, o.radius + 9.0, Color(255, 62, 120, 85))
+      DRAW_CIRCLE(ox, oy, o.radius, ColorHex("#FF7EA4"))
+      DRAW_CIRCLE(ox, oy, o.radius * 0.48, ColorHex("#FFFFFF"))
     }
 
-    // Enemies
+    // Glowing enemies
     for f in ecs.foes {
       let fx: float = f.x + shakeX
       let fy: float = f.y + shakeY
       if f.hitTimer > 0.0 {
-        DRAW_CIRCLE(fx, fy, f.radius + 2.0, ColorHex("#FFFFFF"))
+        DRAW_CIRCLE(fx, fy, f.radius + 8.0, Color(255, 255, 255, 160))
       } else if f.kind == FoeKind.STALKER {
-        DRAW_CIRCLE(fx, fy, f.radius + 5.0, Color(255, 79, 123, 65))
-        DRAW_RECT(fx - f.radius, fy - f.radius, f.radius * 2.0, f.radius * 2.0, ColorHex("#FF4F7B"))
-        DRAW_RECT(fx - 5.0, fy - 5.0, 10.0, 10.0, ColorHex("#FFD4E0"))
+        DRAW_CIRCLE(fx, fy, f.radius + 12.0, Color(255, 70, 128, 70))
+        drawCircleLines(fx, fy, f.radius + 2.0, ColorHex("#FF5E8E"))
+        drawRectRounded(fx - f.radius * 0.78, fy - f.radius * 0.78, f.radius * 1.56, f.radius * 1.56, 0.25, ColorHex("#FF4F7B"))
+        DRAW_CIRCLE(fx, fy, 4.5, ColorHex("#FFD8E6"))
       } else if f.kind == FoeKind.ORBITER {
-        DRAW_CIRCLE(fx, fy, f.radius + 5.0, Color(255, 180, 67, 65))
-        DRAW_CIRCLE(fx, fy, f.radius, ColorHex("#FFB443"))
-        DRAW_CIRCLE(fx, fy, f.radius * 0.45, ColorHex("#1A1326"))
+        DRAW_CIRCLE(fx, fy, f.radius + 12.0, Color(255, 180, 67, 75))
+        drawRing(fx, fy, f.radius - 4.0, f.radius + 1.0, 0.0, 360.0, ColorHex("#FFC45A"))
+        DRAW_CIRCLE(fx, fy, f.radius * 0.46, ColorHex("#FFE8B0"))
       } else {
-        DRAW_CIRCLE(fx, fy, f.radius + 10.0, Color(200, 107, 255, 70))
-        DRAW_CIRCLE(fx, fy, f.radius, ColorHex("#C86BFF"))
-        DRAW_CIRCLE(fx, fy, f.radius * 0.55, ColorHex("#2B0E42"))
-        DRAW_CIRCLE(fx, fy, f.radius * 0.25, ColorHex("#FFE27A"))
-        // Warden HP bar
-        let hpRatio: float = clampf((f.hp as float) / (f.maxHp as float), 0.0, 1.0)
-        DRAW_RECT(fx - 28.0, fy - f.radius - 14.0, 56.0, 5.0, Color(20, 12, 34, 220))
-        DRAW_RECT(fx - 28.0, fy - f.radius - 14.0, 56.0 * hpRatio, 5.0, ColorHex("#E08CFF"))
+        DRAW_CIRCLE(fx, fy, f.radius + 22.0, Color(204, 100, 255, 85))
+        drawRing(fx, fy, f.radius - 6.0, f.radius + 2.0, 0.0, 360.0, ColorHex("#D982FF"))
+        drawRing(fx, fy, f.radius * 0.45, f.radius * 0.62, GameState.time * 90.0, GameState.time * 90.0 + 240.0, ColorHex("#FFE27A"))
+        DRAW_CIRCLE(fx, fy, f.radius * 0.34, ColorHex("#FFFFFF"))
       }
     }
 
-    // Sparks
+    // Sparks with streak trails
     for sp in ecs.sparks {
-      let alpha: int = (clampf(sp.ttl / sp.maxTtl, 0.0, 1.0) * 255.0) as int
+      let ratio: float = clampf(sp.ttl / sp.maxTtl, 0.0, 1.0)
+      let alpha: int = (ratio * 255.0) as int
+      let sx: float = sp.x + shakeX
+      let sy: float = sp.y + shakeY
+      let tx: float = sx - sp.vx * 0.028
+      let ty: float = sy - sp.vy * 0.028
       if sp.tint == 0 {
-        DRAW_CIRCLE(sp.x + shakeX, sp.y + shakeY, sp.size, Color(82, 240, 255, alpha))
+        drawLine(tx, ty, sx, sy, sp.size, Color(90, 244, 255, alpha))
       } else if sp.tint == 1 {
-        DRAW_CIRCLE(sp.x + shakeX, sp.y + shakeY, sp.size, Color(255, 98, 138, alpha))
+        drawLine(tx, ty, sx, sy, sp.size, Color(255, 98, 146, alpha))
       } else {
-        DRAW_CIRCLE(sp.x + shakeX, sp.y + shakeY, sp.size, Color(224, 140, 255, alpha))
+        drawLine(tx, ty, sx, sy, sp.size, Color(228, 144, 255, alpha))
       }
     }
 
-    // Player ship
+    // Player neon vector fighter ship
     for p in ecs.players {
       let px: float = p.x + shakeX
       let py: float = p.y + shakeY
-      DRAW_CIRCLE(px, py, p.radius + 9.0, Color(64, 232, 255, 65))
-      if p.invuln > 0.0 && ((GameState.time * 18.0) as int % 2) == 0 {
-        DRAW_CIRCLE(px, py, p.radius, ColorHex("#FFFFFF"))
+      let tipX: float = px + p.aimX * 22.0
+      let tipY: float = py + p.aimY * 22.0
+      let backX: float = px - p.aimX * 14.0
+      let backY: float = py - p.aimY * 14.0
+      let sideX: float = -p.aimY * 14.0
+      let sideY: float = p.aimX * 14.0
+
+      DRAW_CIRCLE(px, py, p.radius + 18.0, Color(56, 226, 255, 70))
+      DRAW_CIRCLE(backX, backY, 6.0 + sin(GameState.time * 40.0) * 2.0, Color(255, 110, 180, 180))
+      if p.invuln > 0.0 && ((GameState.time * 20.0) as int % 2) == 0 {
+        drawTriangle(tipX, tipY, backX - sideX, backY - sideY, backX + sideX, backY + sideY, ColorHex("#FFFFFF"))
       } else {
-        DRAW_CIRCLE(px, py, p.radius, ColorHex("#44F0FF"))
-        DRAW_CIRCLE(px, py, p.radius * 0.52, ColorHex("#0A1628"))
-        DRAW_CIRCLE(px + p.aimX * 14.0, py + p.aimY * 14.0, 5.0, ColorHex("#FFFFFF"))
+        drawTriangle(tipX, tipY, backX - sideX, backY - sideY, backX + sideX, backY + sideY, ColorHex("#44F0FF"))
+        drawTriangle(px + p.aimX * 10.0, py + p.aimY * 10.0, px - p.aimX * 6.0 - sideX * 0.45, py - p.aimY * 6.0 - sideY * 0.45, px - p.aimX * 6.0 + sideX * 0.45, py - p.aimY * 6.0 + sideY * 0.45, ColorHex("#FFFFFF"))
+      }
+    }
+
+    endBlendMode()
+
+    // Warden HP bars (crisp normal alpha)
+    for f in ecs.foes {
+      if f.kind == FoeKind.WARDEN {
+        let fx: float = f.x + shakeX
+        let fy: float = f.y + shakeY
+        let hpRatio: float = clampf((f.hp as float) / (f.maxHp as float), 0.0, 1.0)
+        drawRectRounded(fx - 34.0, fy - f.radius - 16.0, 68.0, 7.0, 0.5, Color(20, 10, 36, 225))
+        drawRectRounded(fx - 32.0, fy - f.radius - 14.0, 64.0 * hpRatio, 3.0, 0.5, ColorHex("#E596FF"))
       }
     }
 
     // Hit flash vignette
     if GameState.hitFlash > 0.04 {
       let flashAlpha: int = (GameState.hitFlash * 95.0) as int
-      DRAW_RECT(0.0, 0.0, w, h, Color(255, 45, 90, flashAlpha))
+      DRAW_RECT(0.0, 0.0, w, h, Color(255, 40, 90, flashAlpha))
     }
 
-    // Crosshair
+    // Vector crosshair
     if GameState.phase == Phase.PLAYING {
       let mx: float = mouseX() as float
       let my: float = mouseY() as float
-      DRAW_RECT(mx - 10.0, my - 1.0, 20.0, 2.0, ColorHex("#74F2FF"))
-      DRAW_RECT(mx - 1.0, my - 10.0, 2.0, 20.0, ColorHex("#74F2FF"))
+      drawCircleLines(mx, my, 12.0, Color(116, 242, 255, 190))
+      drawLine(mx - 17.0, my, mx - 7.0, my, 2.0, ColorHex("#74F2FF"))
+      drawLine(mx + 7.0, my, mx + 17.0, my, 2.0, ColorHex("#74F2FF"))
+      drawLine(mx, my - 17.0, mx, my - 7.0, 2.0, ColorHex("#74F2FF"))
+      drawLine(mx, my + 7.0, mx, my + 17.0, 2.0, ColorHex("#74F2FF"))
     }
 
     // HUD
@@ -967,53 +1060,59 @@ system RenderSystem {
     if GameState.phase == Phase.TITLE {
       drawText("CHRONO SHARD", (midX - 245.0) as int, (midY - 130.0) as int, 62, ColorHex("#6CF2FF"))
       drawText("NEON TIME-DILATION SURVIVOR", (midX - 185.0) as int, (midY - 58.0) as int, 22, ColorHex("#D6B6FF"))
-      DRAW_RECT(midX - 170.0, midY + 4.0, 340.0, 52.0, Color(20, 62, 92, 230))
+      drawRectRounded(midX - 178.0, midY + 4.0, 356.0, 54.0, 0.3, Color(20, 74, 110, 235))
       drawText("PRESS SPACE / CLICK", (midX - 128.0) as int, (midY + 19.0) as int, 22, ColorHex("#FFFFFF"))
-      drawText("WASD Move  |  Mouse Aim/Fire  |  SHIFT Dash  |  HOLD SPACE Slow-Mo", (midX - 318.0) as int, (midY + 90.0) as int, 18, ColorHex("#8BB4D9"))
+      drawText("WASD Move  |  Mouse Aim/Fire  |  SHIFT Dash  |  HOLD SPACE Slow-Mo", (midX - 318.0) as int, (midY + 90.0) as int, 18, ColorHex("#9EC4E6"))
       if displayBest > 0 {
         drawText("BEST: " + toString(displayBest) + "   (WAVE " + toString(displayBestWave) + ")", (midX - 135.0) as int, (midY + 130.0) as int, 20, ColorHex("#FFE26E"))
       }
+      drawFPS(16, 16)
       return
     }
 
-    drawText("SCORE " + toString(GameState.score), 24, 18, 26, ColorHex("#FFFFFF"))
-    drawText("BEST " + toString(displayBest), 24, 48, 16, ColorHex("#8BB4D9"))
-    drawText("WAVE " + toString(GameState.wave), (midX - 52.0) as int, 18, 24, ColorHex("#D6B6FF"))
+    drawRectRounded(16.0, 12.0, 210.0, 62.0, 0.25, Color(8, 12, 28, 185))
+    drawText("SCORE " + toString(GameState.score), 28, 18, 25, ColorHex("#FFFFFF"))
+    drawText("BEST " + toString(displayBest), 28, 48, 15, ColorHex("#96BFE6"))
 
+    drawText("WAVE " + toString(GameState.wave), (midX - 52.0) as int, 18, 24, ColorHex("#D6B6FF"))
     if GameState.combo > 1 {
       let mult: int = 1 + (GameState.combo / 4)
       drawText("x" + toString(mult) + " COMBO (" + toString(GameState.combo) + ")", (midX - 78.0) as int, 48, 18, ColorHex("#FFE26E"))
     }
 
-    // Chrono energy bar
-    DRAW_RECT(w - 236.0, 24.0, 212.0, 18.0, Color(14, 22, 42, 230))
+    // Chrono energy gauge
+    drawRectRounded(w - 246.0, 14.0, 230.0, 56.0, 0.25, Color(8, 12, 28, 185))
+    drawRectRounded(w - 234.0, 24.0, 206.0, 16.0, 0.4, Color(16, 28, 52, 230))
     let chronoFill: float = clampf(GameState.chronoEnergy / 100.0, 0.0, 1.0)
     if GameState.chronoActive {
-      DRAW_RECT(w - 234.0, 26.0, 208.0 * chronoFill, 14.0, ColorHex("#FFFFFF"))
+      drawRectRounded(w - 232.0, 26.0, 202.0 * chronoFill, 12.0, 0.4, ColorHex("#FFFFFF"))
     } else {
-      DRAW_RECT(w - 234.0, 26.0, 208.0 * chronoFill, 14.0, ColorHex("#38E2FF"))
+      drawRectRounded(w - 232.0, 26.0, 202.0 * chronoFill, 12.0, 0.4, ColorHex("#38E2FF"))
     }
-    drawText("CHRONO [SPACE]", (w - 236.0) as int, 48, 15, ColorHex("#74F2FF"))
+    drawText("CHRONO [SPACE]", (w - 234.0) as int, 46, 14, ColorHex("#74F2FF"))
 
-    // Health pips
+    // Health pips + dash status
     for p in ecs.players {
+      drawRectRounded(16.0, h - 54.0, 320.0, 38.0, 0.3, Color(8, 12, 28, 185))
       mut hpIdx: int = 0
       while hpIdx < p.maxHp {
-        let pipX: float = 24.0 + (hpIdx as float) * 28.0
+        let pipX: float = 28.0 + (hpIdx as float) * 28.0
         if hpIdx < p.hp {
-          DRAW_RECT(pipX, h - 42.0, 20.0, 14.0, ColorHex("#FF5E8E"))
+          drawRectRounded(pipX, h - 42.0, 20.0, 14.0, 0.4, ColorHex("#FF5E8E"))
         } else {
-          DRAW_RECT(pipX, h - 42.0, 20.0, 14.0, Color(42, 26, 48, 200))
+          drawRectRounded(pipX, h - 42.0, 20.0, 14.0, 0.4, Color(42, 26, 48, 200))
         }
         hpIdx += 1
       }
       if p.dashCooldown <= 0.0 {
-        drawText("DASH [SHIFT] READY", 180, (h - 43.0) as int, 16, ColorHex("#6CF2FF"))
+        drawText("DASH [SHIFT] READY", 180, (h - 43.0) as int, 15, ColorHex("#6CF2FF"))
       } else {
-        drawText("DASH RECHARGING", 180, (h - 43.0) as int, 16, ColorHex("#58708C"))
+        drawText("DASH RECHARGING", 180, (h - 43.0) as int, 15, ColorHex("#647C98"))
       }
       break
     }
+
+    drawFPS((w - 92.0) as int, (h - 32.0) as int)
 
     if GameState.phase == Phase.PAUSED {
       DRAW_RECT(0.0, 0.0, w, h, Color(4, 8, 20, 155))
@@ -1032,4 +1131,5 @@ system RenderSystem {
 window(1280, 720, "CHRONO SHARD")
 makeResizable()
 setTargetFPS(60)
+initAudio()
 CLEAR("BLACK")

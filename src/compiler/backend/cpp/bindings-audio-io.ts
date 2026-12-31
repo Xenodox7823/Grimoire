@@ -26,6 +26,127 @@ export function registerAudioIoBindings(bindings: Map<string, NativeBindingHandl
   );
   registerBinding(
     bindings,
+    ["playSynth"],
+    createNativeBinding(
+      [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, INT_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `grimoire::play_synth((float)${args[0] ?? "440.0"}, (float)${args[1] ?? "220.0"}, (float)${args[2] ?? "0.12"}, (float)${args[3] ?? "0.2"}, (int)${args[4] ?? "0"})`,
+      { requiredIncludes: ['"grimoire_audio.hpp"'] },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["voxelReset"],
+    createNativeBinding([], VOID_TYPE, () => "grimoire::voxel_reset()", {
+      requiredIncludes: ['"grimoire_voxel.hpp"'],
+    }),
+  );
+  registerBinding(
+    bindings,
+    ["voxelGenerate"],
+    createNativeBinding(
+      [INT_TYPE, INT_TYPE],
+      VOID_TYPE,
+      (args) => `grimoire::voxel_generate((int)${args[0] ?? "2"}, (int)${args[1] ?? "1"})`,
+      { requiredIncludes: ['"grimoire_voxel.hpp"'] },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["voxelSet"],
+    createNativeBinding(
+      [INT_TYPE, INT_TYPE, INT_TYPE, INT_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `grimoire::voxel_set((int)${args[0] ?? "0"}, (int)${args[1] ?? "0"}, (int)${args[2] ?? "0"}, (int)${args[3] ?? "0"})`,
+      { requiredIncludes: ['"grimoire_voxel.hpp"'] },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["voxelGet"],
+    createNativeBinding(
+      [INT_TYPE, INT_TYPE, INT_TYPE],
+      INT_TYPE,
+      (args) =>
+        `grimoire::voxel_get((int)${args[0] ?? "0"}, (int)${args[1] ?? "0"}, (int)${args[2] ?? "0"})`,
+      { requiredIncludes: ['"grimoire_voxel.hpp"'] },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["voxelCount"],
+    createNativeBinding([], INT_TYPE, () => "grimoire::voxel_count()", {
+      requiredIncludes: ['"grimoire_voxel.hpp"'],
+    }),
+  );
+  registerBinding(
+    bindings,
+    ["voxelRaycast"],
+    createNativeBinding(
+      [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE],
+      BOOLEAN_TYPE,
+      (args) =>
+        `grimoire::voxel_raycast((float)${args[0] ?? "0.0"}, (float)${args[1] ?? "0.0"}, (float)${args[2] ?? "0.0"}, (float)${args[3] ?? "0.0"}, (float)${args[4] ?? "0.0"}, (float)${args[5] ?? "-1.0"}, (float)${args[6] ?? "8.0"})`,
+      { requiredIncludes: ['"grimoire_voxel.hpp"'] },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["voxelHitX"],
+    createNativeBinding([], INT_TYPE, () => "grimoire::voxel_hit_x()", {
+      requiredIncludes: ['"grimoire_voxel.hpp"'],
+    }),
+  );
+  registerBinding(
+    bindings,
+    ["voxelHitY"],
+    createNativeBinding([], INT_TYPE, () => "grimoire::voxel_hit_y()", {
+      requiredIncludes: ['"grimoire_voxel.hpp"'],
+    }),
+  );
+  registerBinding(
+    bindings,
+    ["voxelHitZ"],
+    createNativeBinding([], INT_TYPE, () => "grimoire::voxel_hit_z()", {
+      requiredIncludes: ['"grimoire_voxel.hpp"'],
+    }),
+  );
+  registerBinding(
+    bindings,
+    ["voxelPlaceX"],
+    createNativeBinding([], INT_TYPE, () => "grimoire::voxel_place_x()", {
+      requiredIncludes: ['"grimoire_voxel.hpp"'],
+    }),
+  );
+  registerBinding(
+    bindings,
+    ["voxelPlaceY"],
+    createNativeBinding([], INT_TYPE, () => "grimoire::voxel_place_y()", {
+      requiredIncludes: ['"grimoire_voxel.hpp"'],
+    }),
+  );
+  registerBinding(
+    bindings,
+    ["voxelPlaceZ"],
+    createNativeBinding([], INT_TYPE, () => "grimoire::voxel_place_z()", {
+      requiredIncludes: ['"grimoire_voxel.hpp"'],
+    }),
+  );
+  registerBinding(
+    bindings,
+    ["voxelDraw"],
+    createNativeBinding(
+      [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `grimoire::voxel_draw((float)${args[0] ?? "0.0"}, (float)${args[1] ?? "0.0"}, (float)${args[2] ?? "0.0"}, (float)${args[3] ?? "64.0"})`,
+      { requiredIncludes: ['"grimoire_voxel.hpp"'], preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
     ["loadSound"],
     createNativeBinding(
       [STRING_TYPE],

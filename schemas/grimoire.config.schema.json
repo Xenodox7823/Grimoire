@@ -48,6 +48,20 @@
       },
       "default": [],
       "description": "Extra flags appended to the linker invocation."
+    },
+    "dependencies": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "description": "Reserved package dependency map (name -> version or local path) for Grimoire packages."
+    },
+    "engine": {
+      "type": "string",
+      "enum": ["raylib", "engine-abi"],
+      "default": "raylib",
+      "description": "Target runtime host backend (Raylib standalone or future Blood engine C ABI)."
     }
   },
   "additionalProperties": false

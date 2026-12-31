@@ -953,3 +953,33 @@ test("compiler supports null-coalescing operator ?? for nullable types", () => {
   const invalidFallback = compileSource("let a: int? = null\nlet b: int = a ?? \"nope\"", { emitCpp: false });
   assert.ok(invalidFallback.diagnostics.some((d) => d.message.includes("incompatible")));
 });
+
+test("compiler emits synth audio, blend mode, shader-from-memory, and voxel bindings", () => {
+  const source = [
+    "initAudio()",
+    "playSynth(880.0, 220.0, 0.1, 0.2, 1)",
+    "let post = loadShaderFromMemory(\"\", \"void main() {}\")",
+    "beginBlendMode(1)",
+    "drawLine(0.0, 0.0, 100.0, 100.0, 2.0, ColorHex(\"#44F0FF\"))",
+    "drawRing(50.0, 50.0, 10.0, 20.0, 0.0, 360.0, ColorHex(\"#FF5E8E\"))",
+    "endBlendMode()",
+    "voxelGenerate(1, 7)",
+    "voxelSet(0, 10, 0, 8)",
+    "let hit: boolean = voxelRaycast(0.0, 12.0, 0.0, 0.0, -1.0, 0.0, 6.0)",
+    "voxelDraw(0.0, 12.0, 0.0, 48.0)",
+  ].join("\n");
+
+  const result = compileSource(source, { emitCpp: true });
+
+  assert.equal(
+    result.diagnostics.filter((diagnostic) => diagnostic.severity === "error").length,
+    0,
+  );
+  assert.ok(result.cpp?.includes('#include "grimoire_audio.hpp"'));
+  assert.ok(result.cpp?.includes('#include "grimoire_voxel.hpp"'));
+  assert.ok(result.cpp?.includes("grimoire::play_synth("));
+  assert.ok(result.cpp?.includes("LoadShaderFromMemory(nullptr,"));
+  assert.ok(result.cpp?.includes("BeginBlendMode((int)1);"));
+  assert.ok(result.cpp?.includes("grimoire::voxel_generate((int)1, (int)7);"));
+  assert.ok(result.cpp?.includes("grimoire::voxel_draw("));
+});

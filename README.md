@@ -13,7 +13,8 @@ Grimoire is an open-source game-development programming language with ECS-orient
 
 - **Compiler pipeline** (`src/compiler/`): lexer, AST, recursive-descent parser with panic-mode recovery, scoped semantic analyzer, generics, modules with explicit `export`, and C++20 code generator
 - **Virtual stdlib** (`src/compiler/stdlib/`): `std:math`, `std:physics`, `std:data`
-- **CLI** (`src/cli/grim.ts`): `scan`, `ast`, `check`, `compile`, `build`, and `run` (including `--dev` / `--watch` hot-reload builds and `grimoire.config.json` discovery)
+- **CLI** (`src/cli/grim.ts`): `init`, `doctor`, `scan`, `ast`, `check`, `compile`, `build`, and `run` (including `--dev` / `--watch` hot-reload builds and `grimoire.config.json` discovery)
+- **Procedural audio & voxel engine** (`src/runtime/grimoire_audio.hpp`, `src/runtime/grimoire_voxel.hpp`): header-only 4-voice waveform synth (`playSynth`) and chunked face-culled voxel engine for Minecraft-style worlds
 - **LSP server** (`src/lsp/server.ts`): diagnostics, completions, and hover (optional peer deps: `vscode-languageserver`, `vscode-languageserver-textdocument`)
 - **Asset bundler & VFS** (`src/tools/asset-bundler.ts`, `tools/bundle-assets.mjs`, `src/runtime/grimoire_vfs.*`): deterministic `GRIMPAK1` asset archives
 - **DLL hot-reload runtime** (`src/runtime/hot_reload/`): shadow-copied gameplay DLL host/ABI with host-owned persistent state
@@ -36,6 +37,7 @@ npm run grim -- build examples/games/vanguard.grim -o build/vanguard.exe
 - Asset bundler & VFS: [docs/ASSET_BUNDLER_AND_VFS.md](docs/ASSET_BUNDLER_AND_VFS.md)
 - DLL hot-reload architecture: [docs/DLL_HOT_RELOAD_ARCHITECTURE.md](docs/DLL_HOT_RELOAD_ARCHITECTURE.md)
 - Blood engine integration ABI: [docs/BLOOD_ENGINE_ARCHITECTURE.md](docs/BLOOD_ENGINE_ARCHITECTURE.md)
+- Ecosystem, packages & voxel guide: [docs/ECOSYSTEM_AND_PACKAGES.md](docs/ECOSYSTEM_AND_PACKAGES.md)
 - Grimoire vs. Blood vs. Rust: [docs/LANGUAGE_COMPARISON.md](docs/LANGUAGE_COMPARISON.md)
 - VS Code extension: [editors/vscode/README.md](editors/vscode/README.md)
 - Example programs: [examples/README.md](examples/README.md)

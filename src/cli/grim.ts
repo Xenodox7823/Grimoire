@@ -19,7 +19,7 @@ import {
   type BundleAssetsResult,
 } from "../tools/asset-bundler";
 
-const CLI_COMMANDS = new Set(["scan", "ast", "check", "compile", "build", "run"]);
+const CLI_COMMANDS = new Set(["init", "doctor", "scan", "ast", "check", "compile", "build", "run"]);
 
 export interface CompileCommandOptions {
   readonly outputPath: string;
@@ -77,6 +77,12 @@ export function main(
     }
 
     switch (maybeCommand) {
+      case "init":
+        runInit(maybeInput ?? ".");
+        return;
+      case "doctor":
+        runDoctor();
+        return;
       case "scan":
         requireInput(maybeInput);
         runScan(maybeInput);
@@ -625,8 +631,150 @@ function readDiagnosticSource(
   return source;
 }
 
+function runInit(targetDir: string): void {
+  const resolvedDir = resolve(targetDir);
+  mkdirSync(resolve(resolvedDir, "assets"), { recursive: true });
+
+  const configPath = resolve(resolvedDir, "grimoire.config.json");
+  if (!existsSync(configPath)) {
+    writeFileSync(
+      configPath,
+      JSON.stringify(
+        {
+          assetDirectory: "assets",
+          assetArchiveName: "assets.grimoire",
+          optimization: "-O3",
+          cppStandard: "-std=c++20",
+          customCompilerFlags: [],
+          customLinkerFlags: [],
+          dependencies: {},
+        },
+        null,
+        2,
+      ) + "\n",
+      "utf8",
+    );
+  }
+
+  const mainPath = resolve(resolvedDir, "main.grim");
+  if (!existsSync(mainPath)) {
+    writeFileSync(
+      mainPath,
+      [
+        "entity Orb {",
+        "  mut x: float = 640.0",
+        "  mut y: float = 360.0",
+        "  mut radius: float = 28.0",
+        "}",
+        "",
+        "struct WorldEntities {",
+        "  orbs: Orb[]",
+        "}",
+        "",
+        "system GameSystem {",
+        "  tick(ecs: WorldEntities) {",
+        "    let dt: float = getDeltaTime()",
+        "    for orb in ecs.orbs {",
+        "      if keyDown(Key.LEFT) || keyDown(Key.A) { orb.x -= 280.0 * dt }",
+        "      if keyDown(Key.RIGHT) || keyDown(Key.D) { orb.x += 280.0 * dt }",
+        "      if keyDown(Key.UP) || keyDown(Key.W) { orb.y -= 280.0 * dt }",
+        "      if keyDown(Key.DOWN) || keyDown(Key.S) { orb.y += 280.0 * dt }",
+        "      if keyPressed(Key.SPACE) {",
+        "        playSynth(520.0, 980.0, 0.14, 0.25, 0)",
+        "      }",
+        "    }",
+        "  }",
+        "}",
+        "",
+        "system DrawSystem {",
+        "  tick(ecs: WorldEntities) {",
+        "    drawGradientV(0.0, 0.0, screenWidth() as float, screenHeight() as float, ColorHex(\"#0B1026\"), ColorHex(\"#17113A\"))",
+        "    beginBlendMode(1)",
+        "    for orb in ecs.orbs {",
+        "      DRAW_CIRCLE(orb.x, orb.y, orb.radius + 14.0, Color(64, 232, 255, 85))",
+        "      DRAW_CIRCLE(orb.x, orb.y, orb.radius, ColorHex(\"#6CF2FF\"))",
+        "    }",
+        "    endBlendMode()",
+        "    drawText(\"WASD move  |  SPACE synth chime\", 24, 24, 22, ColorHex(\"#FFFFFF\"))",
+        "    drawFPS(24, 56)",
+        "  }",
+        "}",
+        "",
+        "window(1280, 720, \"Grimoire App\")",
+        "makeResizable()",
+        "setTargetFPS(60)",
+        "initAudio()",
+        "CLEAR(\"BLACK\")",
+        "SPAWN Orb()",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+  }
+
+  const gitignorePath = resolve(resolvedDir, ".gitignore");
+  if (!existsSync(gitignorePath)) {
+    writeFileSync(gitignorePath, "build/\n*.exe\n*.dll\n*.grimoire\n", "utf8");
+  }
+
+  console.log(`Initialized Grimoire project in ${resolvedDir}`);
+  console.log("Next steps:");
+  console.log("  grim check main.grim");
+  console.log("  grim run main.grim");
+}
+
+function runDoctor(): void {
+  const checks: Array<{ readonly label: string; readonly ok: boolean; readonly detail: string }> = [];
+
+  const nodeOk = Number(process.versions.node.split(".")[0] ?? "0") >= 22;
+  checks.push({
+    label: "Node.js (>=22)",
+    ok: nodeOk,
+    detail: `v${process.versions.node}`,
+  });
+
+  const probe = (cmd: string, args: readonly string[]): { ok: boolean; detail: string } => {
+    const result = spawnSync(cmd, args, { encoding: "utf8" });
+    if (result.error || result.status !== 0) {
+      return { ok: false, detail: "not found on PATH" };
+    }
+    const firstLine = (result.stdout || result.stderr).split(/\r?\n/u)[0]?.trim() ?? "ok";
+    return { ok: true, detail: firstLine };
+  };
+
+  checks.push({ label: "g++ (C++20)", ...probe("g++", ["--version"]) });
+  checks.push({ label: "clang (optional C ABI check)", ...probe("clang", ["--version"]) });
+  checks.push({ label: "blood (optional engine host)", ...probe("blood", ["--version"]) });
+
+  const raylibHeaderCandidates = [
+    "C:/msys64/mingw64/include/raylib.h",
+    "/usr/include/raylib.h",
+    "/usr/local/include/raylib.h",
+    "/opt/homebrew/include/raylib.h",
+  ];
+  const foundRaylib = raylibHeaderCandidates.find((candidate) => existsSync(candidate));
+  checks.push({
+    label: "raylib.h",
+    ok: foundRaylib !== undefined,
+    detail: foundRaylib ?? "not found in default include paths (set raylibPath in grimoire.config.json)",
+  });
+
+  for (const check of checks) {
+    console.log(`[${check.ok ? "ok" : "missing"}] ${check.label}: ${check.detail}`);
+  }
+
+  const requiredMissing = checks.some(
+    (c) => !c.ok && !c.label.includes("optional"),
+  );
+  if (requiredMissing) {
+    process.exitCode = 1;
+  }
+}
+
 function printUsage(): void {
   console.error("Usage:");
+  console.error("  npm run grim -- init [directory]");
+  console.error("  npm run grim -- doctor");
   console.error("  npm run grim -- scan <file.grim>");
   console.error("  npm run grim -- ast <file.grim>");
   console.error("  npm run grim -- check <file.grim>");

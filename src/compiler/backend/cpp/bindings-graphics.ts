@@ -450,4 +450,143 @@ export function registerGraphicsBindings(bindings: Map<string, NativeBindingHand
       { preferredPhase: "frame" },
     ),
   );
+  registerBinding(
+    bindings,
+    ["drawLine3D"],
+    createNativeBinding(
+      [VECTOR3_TYPE, VECTOR3_TYPE, UNKNOWN_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `DrawLine3D(${args[0] ?? "Vector3{}"}, ${args[1] ?? "Vector3{}"}, ${emitRaylibColorArgument(args[2] ?? "\"WHITE\"")})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["drawCylinder"],
+    createNativeBinding(
+      [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, INT_TYPE, UNKNOWN_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `DrawCylinder(${emitVector3Argument(args[0] ?? "0.0", args[1] ?? "0.0", args[2] ?? "0.0")}, (float)${args[3] ?? "0.5"}, (float)${args[4] ?? "0.5"}, (float)${args[5] ?? "1.0"}, (int)${args[6] ?? "12"}, ${emitRaylibColorArgument(args[7] ?? "\"WHITE\"")})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["beginBlendMode"],
+    createNativeBinding(
+      [INT_TYPE],
+      VOID_TYPE,
+      (args) => `BeginBlendMode((int)${args[0] ?? "0"})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["endBlendMode"],
+    createNativeBinding([], VOID_TYPE, () => "EndBlendMode()", { preferredPhase: "frame" }),
+  );
+  registerBinding(
+    bindings,
+    ["drawLine"],
+    createNativeBinding(
+      [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, UNKNOWN_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `DrawLineEx(Vector2{(float)${args[0] ?? "0.0"}, (float)${args[1] ?? "0.0"}}, Vector2{(float)${args[2] ?? "0.0"}, (float)${args[3] ?? "0.0"}}, (float)${args[4] ?? "1.0"}, ${emitRaylibColorArgument(args[5] ?? "\"WHITE\"")})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["drawCircleLines"],
+    createNativeBinding(
+      [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, UNKNOWN_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `DrawCircleLines((int)${args[0] ?? "0.0"}, (int)${args[1] ?? "0.0"}, (float)${args[2] ?? "0.0"}, ${emitRaylibColorArgument(args[3] ?? "\"WHITE\"")})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["drawRing"],
+    createNativeBinding(
+      [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, UNKNOWN_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `DrawRing(Vector2{(float)${args[0] ?? "0.0"}, (float)${args[1] ?? "0.0"}}, (float)${args[2] ?? "0.0"}, (float)${args[3] ?? "10.0"}, (float)${args[4] ?? "0.0"}, (float)${args[5] ?? "360.0"}, 36, ${emitRaylibColorArgument(args[6] ?? "\"WHITE\"")})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["drawGradientV"],
+    createNativeBinding(
+      [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, UNKNOWN_TYPE, UNKNOWN_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `DrawRectangleGradientV((int)${args[0] ?? "0.0"}, (int)${args[1] ?? "0.0"}, (int)${args[2] ?? "0.0"}, (int)${args[3] ?? "0.0"}, ${emitRaylibColorArgument(args[4] ?? "\"BLACK\"")}, ${emitRaylibColorArgument(args[5] ?? "\"BLACK\"")})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["drawRectRounded"],
+    createNativeBinding(
+      [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, UNKNOWN_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `DrawRectangleRounded(Rectangle{(float)${args[0] ?? "0.0"}, (float)${args[1] ?? "0.0"}, (float)${args[2] ?? "0.0"}, (float)${args[3] ?? "0.0"}}, (float)${args[4] ?? "0.2"}, 8, ${emitRaylibColorArgument(args[5] ?? "\"WHITE\"")})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["drawRectLines"],
+    createNativeBinding(
+      [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, UNKNOWN_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `DrawRectangleLines((int)${args[0] ?? "0.0"}, (int)${args[1] ?? "0.0"}, (int)${args[2] ?? "0.0"}, (int)${args[3] ?? "0.0"}, ${emitRaylibColorArgument(args[4] ?? "\"WHITE\"")})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["drawTriangle"],
+    createNativeBinding(
+      [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, UNKNOWN_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `DrawTriangle(Vector2{(float)${args[0] ?? "0.0"}, (float)${args[1] ?? "0.0"}}, Vector2{(float)${args[2] ?? "0.0"}, (float)${args[3] ?? "0.0"}}, Vector2{(float)${args[4] ?? "0.0"}, (float)${args[5] ?? "0.0"}}, ${emitRaylibColorArgument(args[6] ?? "\"WHITE\"")})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["drawFPS"],
+    createNativeBinding(
+      [INT_TYPE, INT_TYPE],
+      VOID_TYPE,
+      (args) => `DrawFPS((int)${args[0] ?? "0"}, (int)${args[1] ?? "0"})`,
+      { preferredPhase: "frame" },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["loadShaderFromMemory"],
+    createNativeBinding(
+      [STRING_TYPE, STRING_TYPE],
+      SHADER_TYPE,
+      (args) => {
+        const vs = args[0] ?? "\"\"";
+        const fs = args[1] ?? "\"\"";
+        const vsExpr = vs === "\"\"" ? "nullptr" : emitCStringArgument(vs);
+        const fsExpr = fs === "\"\"" ? "nullptr" : emitCStringArgument(fs);
+        return `LoadShaderFromMemory(${vsExpr}, ${fsExpr})`;
+      },
+    ),
+  );
 }

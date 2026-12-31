@@ -84,6 +84,36 @@ export function registerCoreBindings(bindings: Map<string, NativeBindingHandler[
       (args) => `IsMouseButtonPressed((int)${args[0] ?? "0"})`,
     ),
   );
+  registerBinding(
+    bindings,
+    ["disableCursor"],
+    createNativeBinding([], VOID_TYPE, () => "DisableCursor()"),
+  );
+  registerBinding(
+    bindings,
+    ["enableCursor"],
+    createNativeBinding([], VOID_TYPE, () => "EnableCursor()"),
+  );
+  registerBinding(
+    bindings,
+    ["getMouseDeltaX"],
+    createNativeBinding([], FLOAT_TYPE, () => "GetMouseDelta().x"),
+  );
+  registerBinding(
+    bindings,
+    ["getMouseDeltaY"],
+    createNativeBinding([], FLOAT_TYPE, () => "GetMouseDelta().y"),
+  );
+  registerBinding(
+    bindings,
+    ["getMouseWheelMove"],
+    createNativeBinding([], FLOAT_TYPE, () => "GetMouseWheelMove()"),
+  );
+  registerBinding(
+    bindings,
+    ["getFPS"],
+    createNativeBinding([], INT_TYPE, () => "GetFPS()"),
+  );
 
   registerBinding(
     bindings,
