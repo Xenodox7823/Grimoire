@@ -1,0 +1,10 @@
+import "./frontend/lexer/scanner.test";
+import "./frontend/parser/parser.test";
+import "./compiler/config.test";
+import "./compiler/builder.test";
+import "./compiler/compiler.test";
+import "./compiler/examples.test";
+import "./cli/grim.test";
+import "./lsp/server.test";
+import "./runtime/hot-reload.test";
+import "./tools/bundle-assets.test";
