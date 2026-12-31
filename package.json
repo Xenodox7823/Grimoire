@@ -11,7 +11,21 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node dist/tests/run-tests.js",
+    "test:fast": "npm run build && node -e \"process.env.GRIM_SKIP_NATIVE_TESTS='1'; require('./dist/tests/run-tests.js');\"",
+    "test:native": "npm run build && node dist/tests/cli/grim.test.js",
     "grim": "npm run build && node dist/src/cli/grim.js"
+  },
+  "peerDependencies": {
+    "vscode-languageserver": ">=9.0.0",
+    "vscode-languageserver-textdocument": ">=1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vscode-languageserver": {
+      "optional": true
+    },
+    "vscode-languageserver-textdocument": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -811,3 +811,26 @@ test("compiler emits render, shader, lighting, audio bus, and unload bindings fo
   assert.ok(result.cpp?.includes("UnloadShader(shader);"));
   assert.ok(result.cpp?.includes("UnloadRenderTexture(target);"));
 });
+
+test("compiler accepts Color expressions in DRAW_RECT and DRAW_CIRCLE", () => {
+  const source = [
+    "window(640, 480, \"Colors\")",
+    "DRAW_RECT(0.0, 0.0, 100.0, 50.0, ColorHex(\"#112233\"))",
+    "DRAW_CIRCLE(32.0, 32.0, 12.0, Color(255, 128, 64, 255))",
+    "let tint: Color = Color(10, 20, 30, 255)",
+    "DRAW_RECT(4.0, 4.0, 8.0, 8.0, tint)",
+  ].join("\n");
+
+  const result = compileSource(source, { emitCpp: true });
+
+  assert.equal(
+    result.diagnostics.filter((diagnostic) => diagnostic.severity === "error").length,
+    0,
+  );
+  assert.ok(result.cpp?.includes("DrawRectangle((int)0.0, (int)0.0, (int)100.0, (int)50.0, GetColor(0x112233FF));"));
+  assert.ok(result.cpp?.includes("DrawCircle((int)32.0, (int)32.0, (float)12.0, (Color){(unsigned char)(int)255, (unsigned char)(int)128, (unsigned char)(int)64, (unsigned char)(int)255});"));
+  assert.ok(result.cpp?.includes("DrawRectangle((int)4.0, (int)4.0, (int)8.0, (int)8.0, tint);"));
+
+  const invalid = compileSource("DRAW_RECT(0.0, 0.0, 10.0, 10.0, Color(1, 2, 3, 4))\nDRAW_CIRCLE(0.0, 0.0, 5.0, (1 + 2))", { emitCpp: true });
+  assert.ok(invalid.diagnostics.some((d) => d.message.includes("Color expression")));
+});

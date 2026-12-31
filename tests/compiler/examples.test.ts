@@ -1,6 +1,6 @@
 import * as assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
 import { compileSource } from "../../src/compiler";
 
@@ -45,13 +45,12 @@ function collectGrimoireFiles(root: string): string[] {
 }
 
 function isSupportModule(filePath: string): boolean {
-  const gamesRoot = `${join("examples", "games")}${"\\"}`;
-  const rootIndex = filePath.indexOf(gamesRoot);
+  const gamesRoot = resolve("examples", "games");
+  const relativePath = relative(gamesRoot, filePath);
 
-  if (rootIndex < 0) {
+  if (relativePath.startsWith("..")) {
     return false;
   }
 
-  const relativePath = filePath.slice(rootIndex + gamesRoot.length);
-  return relativePath.includes("\\");
+  return relativePath.includes(sep);
 }

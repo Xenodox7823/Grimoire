@@ -263,7 +263,15 @@ test("grim run builds first and then executes the native binary", () => {
   }
 });
 
-test("grim CLI can natively build the vanguard flagship example", { timeout: 120000 }, (t) => {
+test(
+  "grim CLI can natively build the vanguard flagship example",
+  {
+    timeout: 120000,
+    skip: process.env.GRIM_SKIP_NATIVE_TESTS === "1"
+      ? "Skipped because GRIM_SKIP_NATIVE_TESTS=1"
+      : false,
+  },
+  (t) => {
   const tempDir = mkdtempSync(join(tmpdir(), "grim-cli-native-"));
   const executableExtension = process.platform === "win32" ? ".exe" : "";
   const outputPath = join(tempDir, "vanguard.cpp");

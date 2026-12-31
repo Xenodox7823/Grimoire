@@ -112,11 +112,11 @@ test("parser builds graphics declarations and draw statements", () => {
 
   const drawRect = result.program.statements[3];
   assert.ok(drawRect instanceof DrawRectStmt);
-  assert.equal(drawRect.color.literal, "RED");
+  assert.equal(drawRect.color?.literal, "RED");
 
   const drawCircle = result.program.statements[4];
   assert.ok(drawCircle instanceof DrawCircleStmt);
-  assert.equal(drawCircle.color.lexeme, "BLUE");
+  assert.equal(drawCircle.color?.lexeme, "BLUE");
 
   const clear = result.program.statements[5];
   assert.ok(clear instanceof ClearStmt);
