@@ -1,24 +1,34 @@
 # Grimoire
 
-Grimoire is a custom game-development programming language with an event-driven syntax for gameplay code and a C++ backend for runtime performance.
+Grimoire is a game-development programming language with ECS-oriented syntax that transpiles to **C++20** with **Raylib** bindings.
 
-Current repository scope:
+## Capabilities
 
-- Lexer, AST, recursive-descent parser, panic-mode recovery
-- Semantic analysis with scoped symbol resolution and type checking
-- C++ code generation for entity, component, system, action, and `tick` constructs
-- CLI for scanning, AST inspection, semantic checking, and transpilation
-- Example game scripts that compile as part of the test suite
+- **Compiler pipeline** (`src/compiler/`): lexer, AST, recursive-descent parser with panic-mode recovery, scoped semantic analyzer, generics, modules with explicit `export`, and C++20 code generator
+- **Virtual stdlib** (`src/compiler/stdlib/`): `std:math`, `std:physics`, `std:data`
+- **CLI** (`src/cli/grim.ts`): `scan`, `ast`, `check`, `compile`, `build`, and `run` (including `--dev` / `--watch` hot-reload builds and `grimoire.config.json` discovery)
+- **LSP server** (`src/lsp/server.ts`): diagnostics, completions, and hover (optional peer deps: `vscode-languageserver`, `vscode-languageserver-textdocument`)
+- **Asset bundler & VFS** (`src/tools/asset-bundler.ts`, `tools/bundle-assets.mjs`, `src/runtime/grimoire_vfs.*`): deterministic `GRIMPAK1` asset archives
+- **DLL hot-reload runtime** (`src/runtime/hot_reload/`): shadow-copied gameplay DLL host/ABI with host-owned persistent state
 
-Quick start:
+## Quick Start
 
 ```powershell
 npm install
-npm test
-npm run grim -- check examples/combat.grim
-npm run grim -- ast examples/combat.grim
-npm run grim -- build examples/combat.grim -o build/combat.cpp
+npm run test:fast          # build + fast tests (no Raylib/g++ required)
+npm test                   # build + full suite (includes native vanguard build)
+npm run grim -- check examples/games/vanguard.grim
+npm run grim -- ast examples/games/test.grim
+npm run grim -- compile examples/games/vanguard.grim -o build/vanguard.cpp
+npm run grim -- build examples/games/vanguard.grim -o build/vanguard.exe
 ```
 
-Language setup and usage guide: [docs/SETUP_AND_USAGE.md](docs/SETUP_AND_USAGE.md)
-Example programs: [examples/README.md](examples/README.md)
+## Documentation
+
+- Setup and usage: [docs/SETUP_AND_USAGE.md](docs/SETUP_AND_USAGE.md)
+- Asset bundler & VFS: [docs/ASSET_BUNDLER_AND_VFS.md](docs/ASSET_BUNDLER_AND_VFS.md)
+- DLL hot-reload architecture: [docs/DLL_HOT_RELOAD_ARCHITECTURE.md](docs/DLL_HOT_RELOAD_ARCHITECTURE.md)
+- Example programs: [examples/README.md](examples/README.md)
+- Project config schema: [schemas/grimoire.config.schema.json](schemas/grimoire.config.schema.json)
+- Coding agent guide: [AGENTS.md](AGENTS.md)
+- Grimoire workspace skill: [.agents/skills/grimoire/SKILL.md](.agents/skills/grimoire/SKILL.md)
