@@ -327,14 +327,7 @@ export resource Archive {
   }
 
   fn saveProfile() {
-    let payload: string =
-      "{\"bestScore\":" + toString(bestScore)
-      + ",\"difficulty\":" + toString(difficulty)
-      + ",\"screenShake\":" + toString(screenShake)
-      + ",\"bloomStrength\":" + toString(bloomStrength)
-      + ",\"masterVolume\":" + toString(masterVolume)
-      + ",\"musicVolume\":" + toString(musicVolume)
-      + "}"
+    let payload: string = "{\"bestScore\":" + toString(bestScore) + ",\"difficulty\":" + toString(difficulty) + ",\"screenShake\":" + toString(screenShake) + ",\"bloomStrength\":" + toString(bloomStrength) + ",\"masterVolume\":" + toString(masterVolume) + ",\"musicVolume\":" + toString(musicVolume) + "}"
     saveText("prism_rift.settings.json", payload)
   }
 }
@@ -444,7 +437,10 @@ export fn presentCathedralBackdrop(
   }
 
   let axis: Vector3 = cross(Vector3(1.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0))
-  let hoverLift: float = pointerHit.hit as int as float
+  mut hoverLift: float = 0.0
+  if pointerHit.hit {
+    hoverLift = 1.0
+  }
 
   beginTextureMode(target)
 

@@ -8,7 +8,7 @@ setTargetFPS(60)
 initAudio()
 CLEAR("BLACK")
 
-let stageTarget = loadRenderTexture(1440, 900)
+mut stageTarget = loadRenderTexture(1440, 900)
 let postShader = loadShader("prism_rift/post.vs", "prism_rift/post.fs")
 let postTimeLoc: int = getShaderLocation(postShader, "uTime")
 let postBloomLoc: int = getShaderLocation(postShader, "uBloom")
