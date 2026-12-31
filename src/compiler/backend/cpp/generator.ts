@@ -26,6 +26,7 @@ import {
   ClearStmt,
   ComponentDeclStmt,
   ContinueStmt,
+  DeferStmt,
   DestroyStmt,
   DrawCircleStmt,
   DrawRectStmt,
@@ -36,6 +37,7 @@ import {
   ForStmt,
   IfStmt,
   ImportStmt,
+  MatchStmt,
   PrefabDeclStmt,
   ResourceDeclStmt,
   ReturnStmt,
@@ -1149,6 +1151,56 @@ export class CppGenerator {
       return mark([`${pad}continue;`]);
     }
 
+    if (statement instanceof DeferStmt) {
+      const id = this.tempIndex++;
+      const fnName = `__grimDeferFn_${id}`;
+      const guardName = `__grimDeferGuard_${id}`;
+      const varName = `__grimDefer_${id}`;
+      const bodyLines =
+        statement.body instanceof BlockStmt
+          ? this.emitStatements(statement.body.statements, indentLevel + 1, context)
+          : this.emitStatement(statement.body, indentLevel + 1, context);
+      return mark([
+        `${pad}auto ${fnName} = [&]() {`,
+        ...bodyLines,
+        `${pad}};`,
+        `${pad}struct ${guardName} { decltype(${fnName})& fn; ~${guardName}() { fn(); } } ${varName}{${fnName}};`,
+      ]);
+    }
+
+    if (statement instanceof MatchStmt) {
+      const id = this.tempIndex++;
+      const subjectName = `__grimMatch_${id}`;
+      const subjectExpr = this.emitExpression(statement.subject, context);
+      const lines: string[] = [`${pad}auto ${subjectName} = ${subjectExpr};`];
+      const conditionalArms = statement.arms.filter((arm) => arm.pattern !== null);
+      const wildcardArm = statement.arms.find((arm) => arm.pattern === null);
+
+      conditionalArms.forEach((arm, index) => {
+        const prefix = index === 0 ? "if" : "} else if";
+        const patternExpr =
+          arm.pattern === null ? "" : this.emitExpression(arm.pattern, context);
+        lines.push(`${pad}${prefix} (${subjectName} == ${patternExpr}) {`);
+        lines.push(...this.emitStatements(arm.body.statements, indentLevel + 1, context));
+      });
+
+      if (wildcardArm !== undefined) {
+        if (conditionalArms.length > 0) {
+          lines.push(`${pad}} else {`);
+          lines.push(...this.emitStatements(wildcardArm.body.statements, indentLevel + 1, context));
+          lines.push(`${pad}}`);
+        } else {
+          lines.push(`${pad}{`);
+          lines.push(...this.emitStatements(wildcardArm.body.statements, indentLevel + 1, context));
+          lines.push(`${pad}}`);
+        }
+      } else if (conditionalArms.length > 0) {
+        lines.push(`${pad}}`);
+      }
+
+      return mark(lines);
+    }
+
     if (statement instanceof ReturnStmt) {
       return mark(
         context.inAsyncFunction
@@ -1498,6 +1550,8 @@ export class CppGenerator {
       statement instanceof ResourceDeclStmt ||
       statement instanceof BreakStmt ||
       statement instanceof ContinueStmt ||
+      statement instanceof DeferStmt ||
+      statement instanceof MatchStmt ||
       statement instanceof ReturnStmt ||
       statement instanceof SpriteDecl ||
       statement instanceof StructDeclStmt ||

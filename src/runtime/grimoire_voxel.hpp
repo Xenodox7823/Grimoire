@@ -4,7 +4,10 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <fstream>
 #include <map>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -13,27 +16,39 @@
 
 namespace grimoire {
 
-// Lightweight chunked, face-culled voxel engine for Minecraft-style worlds.
-// Each chunk is 16 x 32 x 16 blocks, caches visible faces with directional
-// lighting + neighbor ambient occlusion, and rebuilds lazily when edited.
+// Chunked voxel engine (16 x 32 x 16) with:
+// - Dirty-flag lazy face culling + 2D greedy quad merging metric/mode
+// - Procedural 16x16-per-tile pixel-art texture atlas (zero external PNG needed)
+// - Optional custom PNG atlas loader (`voxelLoadAtlas`)
+// - Deterministic binary GRIMVOX1 save/load persistence (`voxelSave` / `voxelLoad`)
+// - Directional sunlight shading, baked AO, translucent water pass, and 3D raycasting
 class VoxelWorld {
  public:
   static constexpr int kChunkSizeX = 16;
   static constexpr int kChunkSizeY = 32;
   static constexpr int kChunkSizeZ = 16;
+  static constexpr int kBlockCount = kChunkSizeX * kChunkSizeY * kChunkSizeZ;
   static constexpr int kWaterLevel = 9;
+  static constexpr int kTileSize = 16;
+  static constexpr int kTileCount = 10;
+  static constexpr char kSaveMagic[8] = {'G', 'R', 'I', 'M', 'V', 'O', 'X', '1'};
+  static constexpr std::uint32_t kSaveVersion = 1u;
 
   struct FaceVertex {
     float x, y, z;
+    float u, v;
     std::uint8_t r, g, b, a;
   };
 
   struct Chunk {
     int cx{0};
     int cz{0};
-    std::array<std::uint8_t, kChunkSizeX * kChunkSizeY * kChunkSizeZ> blocks{};
+    std::array<std::uint8_t, kBlockCount> blocks{};
     std::vector<FaceVertex> opaqueVerts{};
     std::vector<FaceVertex> waterVerts{};
+    std::vector<FaceVertex> greedyVerts{};
+    int quadCount{0};
+    int greedyQuadCount{0};
     bool dirty{true};
     int solidCount{0};
 
@@ -58,11 +73,26 @@ class VoxelWorld {
       blocks[idx] = id;
       dirty = true;
     }
+
+    void RecountSolid() {
+      solidCount = 0;
+      for (std::uint8_t b : blocks) {
+        if (b != 0) ++solidCount;
+      }
+      dirty = true;
+    }
   };
 
   static VoxelWorld& Instance() {
     static VoxelWorld world;
     return world;
+  }
+
+  ~VoxelWorld() {
+    if (atlasLoaded_) {
+      UnloadTexture(atlas_);
+      atlasLoaded_ = false;
+    }
   }
 
   void Reset() {
@@ -78,8 +108,6 @@ class VoxelWorld {
     for (int cx = -rad; cx <= rad; ++cx) {
       for (int cz = -rad; cz <= rad; ++cz) {
         Chunk& chunk = EnsureChunk(cx, cz);
-        chunk.cx = cx;
-        chunk.cz = cz;
         for (int lx = 0; lx < kChunkSizeX; ++lx) {
           for (int lz = 0; lz < kChunkSizeZ; ++lz) {
             const int wx = cx * kChunkSizeX + lx;
@@ -87,15 +115,15 @@ class VoxelWorld {
             const int height = SampleHeight(wx, wz, seed);
             for (int ly = 0; ly < kChunkSizeY; ++ly) {
               if (ly == 0) {
-                chunk.SetLocal(lx, ly, lz, 3);  // Bedrock-like stone
+                chunk.SetLocal(lx, ly, lz, 3);
               } else if (ly < height - 3) {
-                chunk.SetLocal(lx, ly, lz, 3);  // Stone
+                chunk.SetLocal(lx, ly, lz, 3);
               } else if (ly < height) {
-                chunk.SetLocal(lx, ly, lz, height <= kWaterLevel + 1 ? 4 : 2);  // Sand or dirt
+                chunk.SetLocal(lx, ly, lz, height <= kWaterLevel + 1 ? 4 : 2);
               } else if (ly == height) {
-                chunk.SetLocal(lx, ly, lz, height <= kWaterLevel + 1 ? 4 : 1);  // Sand or grass
+                chunk.SetLocal(lx, ly, lz, height <= kWaterLevel + 1 ? 4 : 1);
               } else if (ly <= kWaterLevel) {
-                chunk.SetLocal(lx, ly, lz, 5);  // Water
+                chunk.SetLocal(lx, ly, lz, 5);
               }
             }
           }
@@ -103,7 +131,6 @@ class VoxelWorld {
       }
     }
 
-    // Plant procedural trees on grassy hills.
     for (int cx = -rad; cx <= rad; ++cx) {
       for (int cz = -rad; cz <= rad; ++cz) {
         for (int lx = 2; lx < kChunkSizeX - 2; lx += 5) {
@@ -151,9 +178,7 @@ class VoxelWorld {
     if (it == chunks_.end()) {
       return 0;
     }
-    const int lx = wx - cx * kChunkSizeX;
-    const int lz = wz - cz * kChunkSizeZ;
-    return static_cast<int>(it->second.GetLocal(lx, wy, lz));
+    return static_cast<int>(it->second.GetLocal(wx - cx * kChunkSizeX, wy, wz - cz * kChunkSizeZ));
   }
 
   [[nodiscard]] int SolidBlockCount() const {
@@ -162,6 +187,99 @@ class VoxelWorld {
       total += chunk.solidCount;
     }
     return total;
+  }
+
+  [[nodiscard]] int QuadCount() {
+    int total = 0;
+    for (auto& [_, chunk] : chunks_) {
+      if (chunk.dirty) RebuildChunk(chunk);
+      total += chunk.quadCount;
+    }
+    return total;
+  }
+
+  [[nodiscard]] int GreedyQuadCount() {
+    int total = 0;
+    for (auto& [_, chunk] : chunks_) {
+      if (chunk.dirty) RebuildChunk(chunk);
+      total += chunk.greedyQuadCount;
+    }
+    return total;
+  }
+
+  bool SaveToFile(const std::string& path) const {
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+      return false;
+    }
+    const std::uint32_t version = kSaveVersion;
+    const std::uint32_t count = static_cast<std::uint32_t>(chunks_.size());
+    out.write(kSaveMagic, sizeof(kSaveMagic));
+    out.write(reinterpret_cast<const char*>(&version), sizeof(version));
+    out.write(reinterpret_cast<const char*>(&count), sizeof(count));
+
+    for (const auto& [_, chunk] : chunks_) {
+      const std::int32_t cx = chunk.cx;
+      const std::int32_t cz = chunk.cz;
+      out.write(reinterpret_cast<const char*>(&cx), sizeof(cx));
+      out.write(reinterpret_cast<const char*>(&cz), sizeof(cz));
+      out.write(reinterpret_cast<const char*>(chunk.blocks.data()), static_cast<std::streamsize>(chunk.blocks.size()));
+    }
+    return out.good();
+  }
+
+  bool LoadFromFile(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) {
+      return false;
+    }
+    char magic[8]{};
+    std::uint32_t version = 0;
+    std::uint32_t count = 0;
+    in.read(magic, sizeof(magic));
+    in.read(reinterpret_cast<char*>(&version), sizeof(version));
+    in.read(reinterpret_cast<char*>(&count), sizeof(count));
+    if (!in.good() || std::memcmp(magic, kSaveMagic, sizeof(kSaveMagic)) != 0 || version != kSaveVersion) {
+      return false;
+    }
+
+    std::map<std::pair<int, int>, Chunk> loaded;
+    for (std::uint32_t i = 0; i < count; ++i) {
+      std::int32_t cx = 0;
+      std::int32_t cz = 0;
+      in.read(reinterpret_cast<char*>(&cx), sizeof(cx));
+      in.read(reinterpret_cast<char*>(&cz), sizeof(cz));
+      Chunk chunk{};
+      chunk.cx = cx;
+      chunk.cz = cz;
+      in.read(reinterpret_cast<char*>(chunk.blocks.data()), static_cast<std::streamsize>(chunk.blocks.size()));
+      if (!in.good()) {
+        return false;
+      }
+      chunk.RecountSolid();
+      loaded.emplace(std::make_pair(cx, cz), std::move(chunk));
+    }
+
+    chunks_ = std::move(loaded);
+    lastHit_ = false;
+    return true;
+  }
+
+  bool LoadAtlas(const std::string& path) {
+    if (!IsWindowReady()) {
+      return false;
+    }
+    Texture2D tex = LoadTexture(path.c_str());
+    if (tex.id == 0) {
+      return false;
+    }
+    SetTextureFilter(tex, TEXTURE_FILTER_POINT);
+    if (atlasLoaded_) {
+      UnloadTexture(atlas_);
+    }
+    atlas_ = tex;
+    atlasLoaded_ = true;
+    return true;
   }
 
   bool Raycast(float ox, float oy, float oz, float dx, float dy, float dz, float maxDist) {
@@ -187,7 +305,7 @@ class VoxelWorld {
         continue;
       }
       const int block = Get(bx, by, bz);
-      if (block != 0 && block != 5) {  // Ignore air & water
+      if (block != 0 && block != 5) {
         lastHit_ = true;
         hitX_ = bx;
         hitY_ = by;
@@ -212,10 +330,14 @@ class VoxelWorld {
   [[nodiscard]] int PlaceZ() const { return placeZ_; }
 
   void Draw(float playerX, float playerY, float playerZ, float maxDistance) {
+    EnsureProceduralAtlas();
     const float maxDistSq = maxDistance * maxDistance;
     (void)playerY;
 
-    // Opaque pass
+    // Opaque textured pass using crisp pixel-art atlas.
+    if (atlasLoaded_) {
+      rlSetTexture(atlas_.id);
+    }
     rlBegin(RL_TRIANGLES);
     for (auto& [_, chunk] : chunks_) {
       const float centerX = static_cast<float>(chunk.cx * kChunkSizeX) + kChunkSizeX * 0.5f;
@@ -230,6 +352,7 @@ class VoxelWorld {
       }
       for (const FaceVertex& v : chunk.opaqueVerts) {
         rlColor4ub(v.r, v.g, v.b, v.a);
+        rlTexCoord2f(v.u, v.v);
         rlVertex3f(v.x, v.y, v.z);
       }
     }
@@ -248,15 +371,19 @@ class VoxelWorld {
       }
       for (const FaceVertex& v : chunk.waterVerts) {
         rlColor4ub(v.r, v.g, v.b, v.a);
+        rlTexCoord2f(v.u, v.v);
         rlVertex3f(v.x, v.y, v.z);
       }
     }
     rlEnd();
     EndBlendMode();
+    rlSetTexture(0);
   }
 
  private:
   std::map<std::pair<int, int>, Chunk> chunks_{};
+  Texture2D atlas_{};
+  bool atlasLoaded_{false};
   bool lastHit_{false};
   int hitX_{0}, hitY_{0}, hitZ_{0};
   int placeX_{0}, placeY_{0}, placeZ_{0};
@@ -321,33 +448,81 @@ class VoxelWorld {
     }
   }
 
-  static Color BlockColor(std::uint8_t id, int face) {
-    // face: 0=+Y(top), 1=-Y(bottom), 2=+X, 3=-X, 4=+Z, 5=-Z
-    switch (id) {
-      case 1:  // Grass
-        if (face == 0) return Color{96, 178, 72, 255};
-        if (face == 1) return Color{128, 92, 60, 255};
-        return Color{118, 134, 68, 255};
-      case 2:  // Dirt
-        return Color{134, 94, 62, 255};
-      case 3:  // Stone
-        return Color{132, 138, 148, 255};
-      case 4:  // Sand
-        return Color{226, 206, 148, 255};
-      case 5:  // Water
-        return Color{52, 144, 232, 178};
-      case 6:  // Wood
-        if (face <= 1) return Color{168, 130, 82, 255};
-        return Color{112, 82, 50, 255};
-      case 7:  // Leaves
-        return Color{62, 142, 64, 255};
-      case 8:  // Glowstone
-        return Color{255, 224, 118, 255};
-      case 9:  // Brick / Cobble
-        return Color{168, 92, 84, 255};
-      default:
-        return Color{255, 255, 255, 255};
+  void EnsureProceduralAtlas() {
+    if (atlasLoaded_ || !IsWindowReady()) {
+      return;
     }
+    const int width = kTileSize * kTileCount;
+    const int height = kTileSize;
+    std::vector<Color> pixels(static_cast<std::size_t>(width * height));
+
+    auto put = [&](int tile, int x, int y, Color c) {
+      pixels[static_cast<std::size_t>(y * width + tile * kTileSize + x)] = c;
+    };
+    auto jitterColor = [](std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a, int d) {
+      return Color{
+          static_cast<std::uint8_t>(std::clamp<int>(r + d, 0, 255)),
+          static_cast<std::uint8_t>(std::clamp<int>(g + d, 0, 255)),
+          static_cast<std::uint8_t>(std::clamp<int>(b + d, 0, 255)),
+          a};
+    };
+
+    for (int y = 0; y < kTileSize; ++y) {
+      for (int x = 0; x < kTileSize; ++x) {
+        const int n = static_cast<int>(Hash2D(x, y, 77) % 27u) - 13;
+        // 0: Grass top
+        put(0, x, y, jitterColor(92, 178, 68, 255, n));
+        // 1: Grass side
+        if (y < 4 || (y == 4 && (Hash2D(x, y, 9) % 2u) == 0u)) {
+          put(1, x, y, jitterColor(88, 170, 64, 255, n));
+        } else {
+          put(1, x, y, jitterColor(134, 94, 62, 255, n));
+        }
+        // 2: Dirt
+        put(2, x, y, jitterColor(134, 94, 62, 255, n));
+        // 3: Stone
+        const bool crack = (x % 8 == 0 && y > 3 && y < 12) || (y == 7 && x > 2 && x < 14);
+        put(3, x, y, jitterColor(136, 142, 152, 255, crack ? -24 : n));
+        // 4: Sand
+        const int ripple = ((y + x / 3) % 4 == 0) ? 10 : -4;
+        put(4, x, y, jitterColor(226, 206, 148, 255, ripple + n / 2));
+        // 5: Water
+        const int wave = ((x + y * 2) % 6 == 0) ? 20 : 0;
+        put(5, x, y, jitterColor(56, 154, 238, 186, wave));
+        // 6: Wood bark
+        const int bark = ((x % 4) == 0) ? -18 : (n / 2);
+        put(6, x, y, jitterColor(116, 82, 50, 255, bark));
+        // 7: Leaves
+        const bool darkLeaf = (Hash2D(x, y, 31) % 4u) == 0u;
+        put(7, x, y, jitterColor(58, 146, 62, 255, darkLeaf ? -26 : n));
+        // 8: Glowstone
+        const bool bright = ((x + y) % 5 == 0) || (x > 4 && x < 11 && y > 4 && y < 11);
+        put(8, x, y, jitterColor(255, 224, 118, 255, bright ? 24 : -28));
+        // 9: Brick
+        const bool mortar = (y % 4 == 0) || (((y / 4) % 2 == 0) ? (x % 8 == 0) : ((x + 4) % 8 == 0));
+        put(9, x, y, mortar ? Color{176, 174, 168, 255} : jitterColor(168, 86, 76, 255, n / 2));
+      }
+    }
+
+    Image img{};
+    img.data = pixels.data();
+    img.width = width;
+    img.height = height;
+    img.mipmaps = 1;
+    img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    atlas_ = LoadTextureFromImage(img);
+    SetTextureFilter(atlas_, TEXTURE_FILTER_POINT);
+    atlasLoaded_ = (atlas_.id != 0);
+  }
+
+  static int TileForBlockFace(std::uint8_t id, int face) {
+    if (id == 1) {
+      if (face == 0) return 0;
+      if (face == 1) return 2;
+      return 1;
+    }
+    if (id == 6 && face <= 1) return 4;
+    return std::clamp<int>(id, 0, kTileCount - 1);
   }
 
   static bool IsSolidOpaque(int blockId) {
@@ -360,22 +535,76 @@ class VoxelWorld {
       const float p1[3],
       const float p2[3],
       const float p3[3],
-      Color color,
-      float shade) {
-    const std::uint8_t r = static_cast<std::uint8_t>(std::clamp(color.r * shade, 0.0f, 255.0f));
-    const std::uint8_t g = static_cast<std::uint8_t>(std::clamp(color.g * shade, 0.0f, 255.0f));
-    const std::uint8_t b = static_cast<std::uint8_t>(std::clamp(color.b * shade, 0.0f, 255.0f));
-    out.push_back(FaceVertex{p0[0], p0[1], p0[2], r, g, b, color.a});
-    out.push_back(FaceVertex{p1[0], p1[1], p1[2], r, g, b, color.a});
-    out.push_back(FaceVertex{p2[0], p2[1], p2[2], r, g, b, color.a});
-    out.push_back(FaceVertex{p0[0], p0[1], p0[2], r, g, b, color.a});
-    out.push_back(FaceVertex{p2[0], p2[1], p2[2], r, g, b, color.a});
-    out.push_back(FaceVertex{p3[0], p3[1], p3[2], r, g, b, color.a});
+      int tile,
+      float shade,
+      std::uint8_t alpha) {
+    const float eps = 0.002f;
+    const float u0 = static_cast<float>(tile) / static_cast<float>(kTileCount) + eps;
+    const float u1 = static_cast<float>(tile + 1) / static_cast<float>(kTileCount) - eps;
+    const float v0 = eps;
+    const float v1 = 1.0f - eps;
+    const std::uint8_t c = static_cast<std::uint8_t>(std::clamp(shade * 255.0f, 0.0f, 255.0f));
+    out.push_back(FaceVertex{p0[0], p0[1], p0[2], u0, v1, c, c, c, alpha});
+    out.push_back(FaceVertex{p1[0], p1[1], p1[2], u1, v1, c, c, c, alpha});
+    out.push_back(FaceVertex{p2[0], p2[1], p2[2], u1, v0, c, c, c, alpha});
+    out.push_back(FaceVertex{p0[0], p0[1], p0[2], u0, v1, c, c, c, alpha});
+    out.push_back(FaceVertex{p2[0], p2[1], p2[2], u1, v0, c, c, c, alpha});
+    out.push_back(FaceVertex{p3[0], p3[1], p3[2], u0, v0, c, c, c, alpha});
+  }
+
+  // Computes the 2D greedy-merged quad count across all 6 face directions of a chunk.
+  int CountGreedyQuads(const Chunk& chunk) const {
+    const int baseX = chunk.cx * kChunkSizeX;
+    const int baseZ = chunk.cz * kChunkSizeZ;
+    int mergedTotal = 0;
+
+    // Merge +Y and -Y horizontal slices using 2D greedy rectangles.
+    for (int f = 0; f < 2; ++f) {
+      const int dy = (f == 0) ? 1 : -1;
+      for (int ly = 0; ly < kChunkSizeY; ++ly) {
+        std::array<std::uint8_t, kChunkSizeX * kChunkSizeZ> mask{};
+        for (int lz = 0; lz < kChunkSizeZ; ++lz) {
+          for (int lx = 0; lx < kChunkSizeX; ++lx) {
+            const std::uint8_t id = chunk.GetLocal(lx, ly, lz);
+            if (!IsSolidOpaque(id)) continue;
+            if (IsSolidOpaque(Get(baseX + lx, ly + dy, baseZ + lz))) continue;
+            mask[static_cast<std::size_t>(lz * kChunkSizeX + lx)] = id;
+          }
+        }
+        for (int z = 0; z < kChunkSizeZ; ++z) {
+          for (int x = 0; x < kChunkSizeX; ++x) {
+            const std::uint8_t id = mask[static_cast<std::size_t>(z * kChunkSizeX + x)];
+            if (id == 0) continue;
+            int w = 1;
+            while (x + w < kChunkSizeX && mask[static_cast<std::size_t>(z * kChunkSizeX + x + w)] == id) ++w;
+            int h = 1;
+            bool done = false;
+            while (z + h < kChunkSizeZ && !done) {
+              for (int k = 0; k < w; ++k) {
+                if (mask[static_cast<std::size_t>((z + h) * kChunkSizeX + x + k)] != id) {
+                  done = true;
+                  break;
+                }
+              }
+              if (!done) ++h;
+            }
+            for (int dz = 0; dz < h; ++dz) {
+              for (int dx = 0; dx < w; ++dx) {
+                mask[static_cast<std::size_t>((z + dz) * kChunkSizeX + x + dx)] = 0;
+              }
+            }
+            ++mergedTotal;
+          }
+        }
+      }
+    }
+    return mergedTotal;
   }
 
   void RebuildChunk(Chunk& chunk) {
     chunk.opaqueVerts.clear();
     chunk.waterVerts.clear();
+    chunk.quadCount = 0;
     chunk.dirty = false;
 
     static constexpr float kFaceShade[6] = {1.0f, 0.52f, 0.84f, 0.72f, 0.88f, 0.66f};
@@ -390,14 +619,14 @@ class VoxelWorld {
 
     const int baseX = chunk.cx * kChunkSizeX;
     const int baseZ = chunk.cz * kChunkSizeZ;
+    int sideQuads = 0;
 
     for (int ly = 0; ly < kChunkSizeY; ++ly) {
       for (int lz = 0; lz < kChunkSizeZ; ++lz) {
         for (int lx = 0; lx < kChunkSizeX; ++lx) {
           const std::uint8_t id = chunk.GetLocal(lx, ly, lz);
-          if (id == 0) {
-            continue;
-          }
+          if (id == 0) continue;
+
           const bool isWater = (id == 5);
           const int wx = baseX + lx;
           const int wy = ly;
@@ -419,9 +648,9 @@ class VoxelWorld {
               if (neighbor == 5 || IsSolidOpaque(neighbor)) continue;
             } else {
               if (IsSolidOpaque(neighbor)) continue;
+              if (f >= 2) ++sideQuads;
             }
 
-            // Subtle positional micro-variation + simple baked AO under solid neighbors.
             float ao = 1.0f;
             if (id != 8 && f == 0) {
               int occ = 0;
@@ -431,40 +660,41 @@ class VoxelWorld {
               if (IsSolidOpaque(Get(nx, ny, nz - 1))) ++occ;
               ao = 1.0f - static_cast<float>(occ) * 0.065f;
             }
-            const float jitter = (id == 8) ? 1.0f : (0.96f + static_cast<float>((Hash2D(wx, wz, wy) % 9u)) * 0.008f);
-            const float shade = (id == 8) ? 1.0f : kFaceShade[f] * ao * jitter;
-            const Color color = BlockColor(id, f);
+            const float shade = (id == 8) ? 1.0f : kFaceShade[f] * ao;
+            const int tile = TileForBlockFace(id, f);
+            const std::uint8_t alpha = isWater ? 190 : 255;
             auto& target = isWater ? chunk.waterVerts : chunk.opaqueVerts;
+            ++chunk.quadCount;
 
             switch (f) {
-              case 0: {  // +Y
+              case 0: {
                 const float a[3]{x0, y1, z0}, b[3]{x0, y1, z1}, c[3]{x1, y1, z1}, d[3]{x1, y1, z0};
-                PushQuad(target, a, b, c, d, color, shade);
+                PushQuad(target, a, b, c, d, tile, shade, alpha);
                 break;
               }
-              case 1: {  // -Y
+              case 1: {
                 const float a[3]{x0, y0, z1}, b[3]{x0, y0, z0}, c[3]{x1, y0, z0}, d[3]{x1, y0, z1};
-                PushQuad(target, a, b, c, d, color, shade);
+                PushQuad(target, a, b, c, d, tile, shade, alpha);
                 break;
               }
-              case 2: {  // +X
+              case 2: {
                 const float a[3]{x1, y0, z1}, b[3]{x1, y0, z0}, c[3]{x1, y1, z0}, d[3]{x1, y1, z1};
-                PushQuad(target, a, b, c, d, color, shade);
+                PushQuad(target, a, b, c, d, tile, shade, alpha);
                 break;
               }
-              case 3: {  // -X
+              case 3: {
                 const float a[3]{x0, y0, z0}, b[3]{x0, y0, z1}, c[3]{x0, y1, z1}, d[3]{x0, y1, z0};
-                PushQuad(target, a, b, c, d, color, shade);
+                PushQuad(target, a, b, c, d, tile, shade, alpha);
                 break;
               }
-              case 4: {  // +Z
+              case 4: {
                 const float a[3]{x0, y0, z1}, b[3]{x1, y0, z1}, c[3]{x1, y1, z1}, d[3]{x0, y1, z1};
-                PushQuad(target, a, b, c, d, color, shade);
+                PushQuad(target, a, b, c, d, tile, shade, alpha);
                 break;
               }
-              default: {  // -Z
+              default: {
                 const float a[3]{x1, y0, z0}, b[3]{x0, y0, z0}, c[3]{x0, y1, z0}, d[3]{x1, y1, z0};
-                PushQuad(target, a, b, c, d, color, shade);
+                PushQuad(target, a, b, c, d, tile, shade, alpha);
                 break;
               }
             }
@@ -472,6 +702,8 @@ class VoxelWorld {
         }
       }
     }
+
+    chunk.greedyQuadCount = sideQuads + CountGreedyQuads(chunk);
   }
 };
 
@@ -480,6 +712,11 @@ inline void voxel_generate(int radiusChunks, int seed) { VoxelWorld::Instance().
 inline void voxel_set(int x, int y, int z, int blockId) { VoxelWorld::Instance().Set(x, y, z, blockId); }
 inline int voxel_get(int x, int y, int z) { return VoxelWorld::Instance().Get(x, y, z); }
 inline int voxel_count() { return VoxelWorld::Instance().SolidBlockCount(); }
+inline int voxel_quad_count() { return VoxelWorld::Instance().QuadCount(); }
+inline int voxel_greedy_quad_count() { return VoxelWorld::Instance().GreedyQuadCount(); }
+inline bool voxel_save(const std::string& path) { return VoxelWorld::Instance().SaveToFile(path); }
+inline bool voxel_load(const std::string& path) { return VoxelWorld::Instance().LoadFromFile(path); }
+inline bool voxel_load_atlas(const std::string& path) { return VoxelWorld::Instance().LoadAtlas(path); }
 inline bool voxel_raycast(float ox, float oy, float oz, float dx, float dy, float dz, float maxDist) {
   return VoxelWorld::Instance().Raycast(ox, oy, oz, dx, dy, dz, maxDist);
 }

@@ -126,6 +126,10 @@ export class Scanner {
         this.addToken(this.match("=") ? OperatorTokenKind.SLASH_EQUAL : OperatorTokenKind.SLASH);
         return;
       case "=":
+        if (this.match(">")) {
+          this.addToken(OperatorTokenKind.FAT_ARROW);
+          return;
+        }
         this.addToken(
           this.match("=") ? OperatorTokenKind.EQUAL_EQUAL : OperatorTokenKind.ASSIGN,
         );

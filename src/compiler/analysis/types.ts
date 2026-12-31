@@ -256,6 +256,7 @@ export const RAY_TYPE = createNativeType("Ray");
 export const RAY_COLLISION_TYPE = createNativeType("RayCollision");
 export const MATERIAL_TYPE = createNativeType("Material");
 export const MATERIAL_MAP_TYPE = createNativeType("MaterialMap");
+export const FONT_TYPE = createNativeType("Font");
 export const LIGHT_TYPE = createNativeType("Light", "grimoire::Light");
 export const AUDIO_BUS_TYPE = createNativeType("AudioBus", "grimoire::AudioBus");
 export const FILE_TEXT_TYPE = createNativeType("FileTextBuffer", "grimoire::FileTextBuffer");
@@ -388,6 +389,7 @@ export const BUILTIN_NATIVE_TYPES: ReadonlyMap<string, NamedType> = new Map<
   ["RayCollision", RAY_COLLISION_TYPE],
   ["Material", MATERIAL_TYPE],
   ["MaterialMap", MATERIAL_MAP_TYPE],
+  ["Font", FONT_TYPE],
   ["Light", LIGHT_TYPE],
   ["AudioBus", AUDIO_BUS_TYPE],
   ["Key", KEY_TYPE],

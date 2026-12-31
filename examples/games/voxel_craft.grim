@@ -113,6 +113,20 @@ system VoxelPlayerSystem {
       playSynth(300.0, 620.0, 0.22, 0.2, 3)
     }
 
+    if keyPressed(Key.F5) {
+      let saved: boolean = voxelSave("world.grimvox")
+      if saved {
+        playSynth(520.0, 880.0, 0.14, 0.2, 0)
+      }
+    }
+
+    if keyPressed(Key.F9) {
+      let loaded: boolean = voxelLoad("world.grimvox")
+      if loaded {
+        playSynth(440.0, 660.0, 0.14, 0.2, 0)
+      }
+    }
+
     // Hotbar number keys
     if keyPressed(Key.ONE) { CraftState.selectedBlock = 1 }
     if keyPressed(Key.TWO) { CraftState.selectedBlock = 2 }
@@ -301,9 +315,10 @@ system VoxelRenderSystem {
     drawLine(midX, midY - 9.0, midX, midY + 9.0, 2.0, Color(255, 255, 255, 220))
 
     // Top-left status pill
-    drawRectRounded(14.0, 14.0, 250.0, 68.0, 0.25, Color(12, 20, 34, 175))
+    drawRectRounded(14.0, 14.0, 310.0, 84.0, 0.25, Color(12, 20, 34, 175))
     drawText("VOXEL CRAFT", 26, 20, 20, ColorHex("#FFFFFF"))
     drawText("BLOCKS " + toString(voxelCount()) + "  |  SEED " + toString(CraftState.seed), 26, 46, 14, ColorHex("#B8E2FF"))
+    drawText("QUADS " + toString(voxelQuadCount()) + "  |  GREEDY " + toString(voxelGreedyQuadCount()) + "  |  F5/F9 SAVE", 26, 68, 12, ColorHex("#FFE27A"))
     drawFPS((w - 86.0) as int, 16)
 
     // Hotbar

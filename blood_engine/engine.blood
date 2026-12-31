@@ -1,0 +1,107 @@
+namespace grimoire_engine
+
+/// Matches `GRIMOIRE_ENGINE_ABI_VERSION` in `src/runtime/engine_abi/grimoire_engine_abi.h`.
+pub const ABI_VERSION: u32 = 1
+
+@derive(Copy, Eq)
+pub struct EntityHandle {
+    pub index: u64,
+    pub generation: u64,
+}
+
+@derive(Copy)
+pub struct Slot {
+    pub alive: bool,
+    pub generation: u64,
+    pub type_id: u32,
+}
+
+@derive(Copy)
+pub enum DrawCmd {
+    Clear,
+    Rect,
+    Circle,
+}
+
+/// Pure-Blood headless engine host matching the `GrimEngineApi` contract.
+/// Owns generational ECS storage, input state, and recorded frame draw commands
+/// with zero global mutable state.
+pub struct EngineHost {
+    pub slots: Vec<Slot>,
+    pub down_keys: Vec<u32>,
+    pub pressed_keys: Vec<u32>,
+    pub draws: Vec<DrawCmd>,
+    pub tick_count: u64,
+}
+
+pub fn new_host() -> EngineHost {
+    EngineHost {
+        slots: [],
+        down_keys: [],
+        pressed_keys: [],
+        draws: [],
+        tick_count: 0,
+    }
+}
+
+pub fn spawn_entity(mut h: EngineHost, type_id: u32) -> EntityHandle {
+    let n = h.slots.len()
+    for i in 0..n {
+        if (!h.slots[i].alive) {
+            let next_gen = h.slots[i].generation + 1
+            h.slots[i] = Slot { alive: true, generation: next_gen, type_id }
+            return EntityHandle { index: i, generation: next_gen }
+        }
+    }
+    h.slots.push(Slot { alive: true, generation: 1, type_id })
+    EntityHandle { index: n, generation: 1 }
+}
+
+pub fn is_alive(h: EngineHost, handle: EntityHandle) -> bool {
+    if (handle.index >= h.slots.len()) {
+        return false
+    }
+    let s = h.slots[handle.index]
+    s.alive && s.generation == handle.generation
+}
+
+pub fn destroy_entity(mut h: EngineHost, handle: EntityHandle) {
+    if (is_alive(h, handle)) {
+        let g = h.slots[handle.index].generation
+        let t = h.slots[handle.index].type_id
+        h.slots[handle.index] = Slot { alive: false, generation: g, type_id: t }
+    }
+}
+
+pub fn begin_frame(mut h: EngineHost) {
+    h.pressed_keys.clear()
+    h.draws.clear()
+    h.tick_count += 1
+}
+
+pub fn set_key_down(mut h: EngineHost, key_code: u32) {
+    if (!h.down_keys.contains(key_code)) {
+        h.down_keys.push(key_code)
+        h.pressed_keys.push(key_code)
+    }
+}
+
+pub fn is_key_down(h: EngineHost, key_code: u32) -> bool {
+    h.down_keys.contains(key_code)
+}
+
+pub fn is_key_pressed(h: EngineHost, key_code: u32) -> bool {
+    h.pressed_keys.contains(key_code)
+}
+
+pub fn record_clear(mut h: EngineHost) {
+    h.draws.push(.Clear)
+}
+
+pub fn record_rect(mut h: EngineHost) {
+    h.draws.push(.Rect)
+}
+
+pub fn record_circle(mut h: EngineHost) {
+    h.draws.push(.Circle)
+}

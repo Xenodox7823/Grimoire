@@ -24,6 +24,7 @@ import {
   ClearStmt,
   ComponentDeclStmt,
   ContinueStmt,
+  DeferStmt,
   DestroyStmt,
   DrawCircleStmt,
   DrawRectStmt,
@@ -34,6 +35,7 @@ import {
   ForStmt,
   ImportStmt,
   IfStmt,
+  MatchStmt,
   Program,
   PrefabDeclStmt,
   ResourceDeclStmt,
@@ -107,6 +109,24 @@ function serializeStmt(statement: Stmt): object {
   if (statement instanceof BreakStmt || statement instanceof ContinueStmt) {
     return {
       kind: statement.kind,
+    };
+  }
+
+  if (statement instanceof DeferStmt) {
+    return {
+      kind: statement.kind,
+      body: serializeStmt(statement.body),
+    };
+  }
+
+  if (statement instanceof MatchStmt) {
+    return {
+      kind: statement.kind,
+      subject: serializeExpr(statement.subject),
+      arms: statement.arms.map((arm) => ({
+        pattern: arm.pattern === null ? "_" : serializeExpr(arm.pattern),
+        body: serializeStmt(arm.body),
+      })),
     };
   }
 

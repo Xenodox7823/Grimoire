@@ -28,6 +28,7 @@ import {
   ClearStmt,
   ComponentDeclStmt,
   ContinueStmt,
+  DeferStmt,
   DestroyStmt,
   DrawCircleStmt,
   DrawRectStmt,
@@ -38,6 +39,7 @@ import {
   ForStmt,
   ImportStmt,
   IfStmt,
+  MatchStmt,
   PrefabDeclStmt,
   Program,
   ResourceDeclStmt,
@@ -1370,6 +1372,31 @@ export class SemanticAnalyzer extends ExpressionAnalyzer {
       return;
     }
 
+    if (statement instanceof DeferStmt) {
+      this.analyzeStatement(statement.body, scope);
+      return;
+    }
+
+    if (statement instanceof MatchStmt) {
+      const subjectType = this.analyzeExpression(statement.subject, scope);
+      for (const arm of statement.arms) {
+        if (arm.pattern !== null) {
+          const patternType = this.analyzeExpression(arm.pattern, scope);
+          if (
+            !isAssignable(subjectType, patternType) &&
+            !isAssignable(patternType, subjectType)
+          ) {
+            this.report(
+              statement.keyword,
+              `Match pattern '${patternType.displayName}' is incompatible with subject '${subjectType.displayName}'.`,
+            );
+          }
+        }
+        this.analyzeStatements(arm.body.statements, new Environment<SymbolInfo>(scope));
+      }
+      return;
+    }
+
     if (statement instanceof ReturnStmt) {
       this.analyzeReturnStatement(statement, scope);
       return;
@@ -1548,6 +1575,15 @@ export class SemanticAnalyzer extends ExpressionAnalyzer {
         this.statementAlwaysReturns(statement.thenBranch) &&
         this.statementAlwaysReturns(statement.elseBranch)
       );
+    }
+
+    if (statement instanceof MatchStmt) {
+      const hasWildcard = statement.arms.some((arm) => arm.pattern === null);
+      if (!hasWildcard) {
+        return false;
+      }
+
+      return statement.arms.every((arm) => this.blockAlwaysReturns(arm.body));
     }
 
     return false;

@@ -120,6 +120,34 @@ export class ContinueStmt extends Stmt {
   }
 }
 
+export class DeferStmt extends Stmt {
+  public readonly kind = "DeferStmt";
+
+  constructor(
+    public readonly keyword: Token,
+    public readonly body: Stmt,
+  ) {
+    super();
+  }
+}
+
+export interface MatchArm {
+  readonly pattern: Expr | null;
+  readonly body: BlockStmt;
+}
+
+export class MatchStmt extends Stmt {
+  public readonly kind = "MatchStmt";
+
+  constructor(
+    public readonly keyword: Token,
+    public readonly subject: Expr,
+    public readonly arms: readonly MatchArm[],
+  ) {
+    super();
+  }
+}
+
 export class ForStmt extends Stmt {
   public readonly kind = "ForStmt";
 

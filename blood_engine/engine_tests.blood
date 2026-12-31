@@ -1,0 +1,54 @@
+namespace grimoire_engine
+
+test "generational entity handles reject stale references after destroy and reuse" {
+    let h = new_host()
+    let e1 = spawn_entity(mut h, 1)
+    assert is_alive(h, e1)
+    destroy_entity(mut h, e1)
+    assert !is_alive(h, e1)
+    let e2 = spawn_entity(mut h, 2)
+    assert e2.index == e1.index
+    assert e2.generation == e1.generation + 1
+    assert !is_alive(h, e1)
+    assert is_alive(h, e2)
+}
+
+test "input and draw frame recording stay deterministic" {
+    let h = new_host()
+    begin_frame(mut h)
+    set_key_down(mut h, 32)
+    record_clear(mut h)
+    record_rect(mut h)
+    record_circle(mut h)
+    assert is_key_down(h, 32)
+    assert is_key_pressed(h, 32)
+    assert h.draws.len() == 3
+    begin_frame(mut h)
+    assert is_key_down(h, 32)
+    assert !is_key_pressed(h, 32)
+    assert h.draws.len() == 0
+    assert h.tick_count == 2
+}
+
+test "parse_grimpak_header accepts valid GRIMPAK1 v1 header and rejects bad magic" {
+    let b = std.bytes.Bytes.new()
+    b.push_str("GRIMPAK1")
+    b.push_u32_le(1)
+    b.push_u32_le(3)
+    b.push_u64_le(64)
+    b.push_u64_le(128)
+    let hdr = parse_grimpak_header(b.view_of())?
+    assert hdr.version == 1
+    assert hdr.entry_count == 3
+    assert hdr.index_size == 64
+    assert hdr.payload_size == 128
+
+    let bad = std.bytes.Bytes.new()
+    bad.push_str("BADMAGIC")
+    bad.push_u32_le(1)
+    bad.push_u32_le(0)
+    bad.push_u64_le(0)
+    bad.push_u64_le(0)
+    let rejected = try parse_grimpak_header(bad.view_of())
+    assert rejected.is_err()
+}

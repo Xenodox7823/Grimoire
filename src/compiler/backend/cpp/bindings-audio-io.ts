@@ -83,6 +83,50 @@ export function registerAudioIoBindings(bindings: Map<string, NativeBindingHandl
   );
   registerBinding(
     bindings,
+    ["voxelQuadCount"],
+    createNativeBinding([], INT_TYPE, () => "grimoire::voxel_quad_count()", {
+      requiredIncludes: ['"grimoire_voxel.hpp"'],
+    }),
+  );
+  registerBinding(
+    bindings,
+    ["voxelGreedyQuadCount"],
+    createNativeBinding([], INT_TYPE, () => "grimoire::voxel_greedy_quad_count()", {
+      requiredIncludes: ['"grimoire_voxel.hpp"'],
+    }),
+  );
+  registerBinding(
+    bindings,
+    ["voxelSave"],
+    createNativeBinding(
+      [STRING_TYPE],
+      BOOLEAN_TYPE,
+      (args) => `grimoire::voxel_save(${args[0] ?? "\"world.grimvox\""})`,
+      { requiredIncludes: ['"grimoire_voxel.hpp"'] },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["voxelLoad"],
+    createNativeBinding(
+      [STRING_TYPE],
+      BOOLEAN_TYPE,
+      (args) => `grimoire::voxel_load(${args[0] ?? "\"world.grimvox\""})`,
+      { requiredIncludes: ['"grimoire_voxel.hpp"'] },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["voxelLoadAtlas"],
+    createNativeBinding(
+      [STRING_TYPE],
+      BOOLEAN_TYPE,
+      (args) => `grimoire::voxel_load_atlas(${args[0] ?? "\"atlas.png\""})`,
+      { requiredIncludes: ['"grimoire_voxel.hpp"'] },
+    ),
+  );
+  registerBinding(
+    bindings,
     ["voxelRaycast"],
     createNativeBinding(
       [FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE],

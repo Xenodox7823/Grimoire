@@ -983,3 +983,62 @@ test("compiler emits synth audio, blend mode, shader-from-memory, and voxel bind
   assert.ok(result.cpp?.includes("grimoire::voxel_generate((int)1, (int)7);"));
   assert.ok(result.cpp?.includes("grimoire::voxel_draw("));
 });
+
+test("compiler emits Font, loadBloomShader, and voxel persistence bindings", () => {
+  const source = [
+    "let uiFont: Font = loadFontEx(\"ui.ttf\", 28)",
+    "let bloom = loadBloomShader()",
+    "drawTextEx(uiFont, \"HI\", 10.0, 20.0, 28.0, 1.5, ColorHex(\"#FFFFFF\"))",
+    "let okSave: boolean = voxelSave(\"world.grimvox\")",
+    "let okLoad: boolean = voxelLoad(\"world.grimvox\")",
+    "let q: int = voxelQuadCount()",
+    "let gq: int = voxelGreedyQuadCount()",
+    "unloadFont(uiFont)",
+  ].join("\n");
+
+  const result = compileSource(source, { emitCpp: true });
+
+  assert.equal(
+    result.diagnostics.filter((diagnostic) => diagnostic.severity === "error").length,
+    0,
+  );
+  assert.ok(result.cpp?.includes('#include "grimoire_shaders.hpp"'));
+  assert.ok(result.cpp?.includes("LoadFontEx("));
+  assert.ok(result.cpp?.includes("grimoire::load_bloom_shader()"));
+  assert.ok(result.cpp?.includes("DrawTextEx("));
+  assert.ok(result.cpp?.includes("grimoire::voxel_save("));
+  assert.ok(result.cpp?.includes("grimoire::voxel_load("));
+  assert.ok(result.cpp?.includes("grimoire::voxel_greedy_quad_count()"));
+  assert.ok(result.cpp?.includes("UnloadFont("));
+});
+
+test("compiler supports defer RAII guards and match statements", () => {
+  const source = [
+    "enum Mode { MENU, PLAY }",
+    "fn step(m: Mode): int {",
+    "  mut out: int = 0",
+    "  defer { out = out + 1 }",
+    "  match m {",
+    "    Mode.MENU => { return 1 }",
+    "    Mode.PLAY => { return 2 }",
+    "    _ => { return 0 }",
+    "  }",
+    "}",
+  ].join("\n");
+
+  const result = compileSource(source, { emitCpp: true });
+
+  assert.equal(
+    result.diagnostics.filter((diagnostic) => diagnostic.severity === "error").length,
+    0,
+  );
+  assert.ok(result.cpp?.includes("__grimDeferGuard_"));
+  assert.ok(result.cpp?.includes("auto __grimMatch_"));
+  assert.ok(result.cpp?.includes("== Mode::MENU"));
+
+  const mismatch = compileSource(
+    "match 5 { \"bad\" => { } }",
+    { emitCpp: false },
+  );
+  assert.ok(mismatch.diagnostics.some((d) => d.message.includes("incompatible")));
+});

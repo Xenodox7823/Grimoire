@@ -21,6 +21,7 @@ import {
   ActionDeclStmt,
   BlockStmt,
   ComponentDeclStmt,
+  DeferStmt,
   DestroyStmt,
   DrawCircleStmt,
   DrawRectStmt,
@@ -31,6 +32,7 @@ import {
   ForStmt,
   IfStmt,
   ImportStmt,
+  MatchStmt,
   PrefabDeclStmt,
   ResourceDeclStmt,
   ReturnStmt,
@@ -142,6 +144,22 @@ resolveBinding: (expression: CallExpr) => NativeBindingHandler | undefined,
   if (statement instanceof ForStmt) {
     collectNativeIncludesFromExpression(statement.iterable, includes, resolveBinding);
     collectNativeIncludesFromStatement(statement.body, includes, resolveBinding);
+    return;
+  }
+
+  if (statement instanceof DeferStmt) {
+    collectNativeIncludesFromStatement(statement.body, includes, resolveBinding);
+    return;
+  }
+
+  if (statement instanceof MatchStmt) {
+    collectNativeIncludesFromExpression(statement.subject, includes, resolveBinding);
+    for (const arm of statement.arms) {
+      if (arm.pattern !== null) {
+        collectNativeIncludesFromExpression(arm.pattern, includes, resolveBinding);
+      }
+      collectNativeIncludesFromStatement(arm.body, includes, resolveBinding);
+    }
     return;
   }
 

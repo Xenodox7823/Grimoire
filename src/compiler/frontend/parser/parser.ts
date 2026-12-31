@@ -26,6 +26,7 @@ import {
   ClearStmt,
   ComponentDeclStmt,
   ContinueStmt,
+  DeferStmt,
   DestroyStmt,
   DrawCircleStmt,
   DrawRectStmt,
@@ -36,6 +37,7 @@ import {
   ForStmt,
   ImportStmt,
   IfStmt,
+  MatchStmt,
   PrefabDeclStmt,
   Program,
   ResourceDeclStmt,
@@ -51,6 +53,7 @@ import {
   WindowDecl,
   type EnumMember,
   type EntityMemberStmt,
+  type MatchArm,
   type Parameter,
   type ResourceMemberStmt,
   type Stmt,
@@ -704,6 +707,18 @@ export class Parser extends ExpressionParser {
       return new ContinueStmt(keyword);
     }
 
+    if (this.matchKeyword(KeywordTokenKind.DEFER)) {
+      const keyword = this.previous();
+      const body = this.check(PunctuationTokenKind.LEFT_BRACE)
+        ? this.parseBraceBlock("Expected '{' for defer block.")
+        : this.parseStatement();
+      return new DeferStmt(keyword, body);
+    }
+
+    if (this.matchKeyword(KeywordTokenKind.MATCH)) {
+      return this.parseMatchStatement(this.previous());
+    }
+
     if (this.matchKeyword(KeywordTokenKind.RETURN)) {
       return this.parseReturnStatement(this.previous());
     }
@@ -741,6 +756,31 @@ export class Parser extends ExpressionParser {
     }
 
     return this.parseExpressionStatement();
+  }
+
+  private parseMatchStatement(keyword: Token): MatchStmt {
+    const subject = this.parseExpression();
+    this.consume(PunctuationTokenKind.LEFT_BRACE, "Expected '{' after match subject.");
+    const arms: MatchArm[] = [];
+    this.skipSeparators();
+
+    while (!this.check(PunctuationTokenKind.RIGHT_BRACE) && !this.isAtEnd()) {
+      let pattern: Expr | null = null;
+      if (this.check(SpecialTokenKind.IDENTIFIER) && this.peek().lexeme === "_") {
+        this.advance();
+      } else {
+        pattern = this.parseExpression();
+      }
+
+      this.consume(OperatorTokenKind.FAT_ARROW, "Expected '=>' after match pattern.");
+      const body = this.parseBraceBlock("Expected '{' for match arm body.");
+      arms.push({ pattern, body });
+      this.match(PunctuationTokenKind.COMMA);
+      this.skipSeparators();
+    }
+
+    this.consume(PunctuationTokenKind.RIGHT_BRACE, "Expected '}' after match arms.");
+    return new MatchStmt(keyword, subject, arms);
   }
 
   private parseIfStatement(keyword: Token): IfStmt {

@@ -18,8 +18,14 @@ import {
   bundleAssetsIfPresent,
   type BundleAssetsResult,
 } from "../tools/asset-bundler";
+import {
+  addPackage,
+  installPackages,
+  listPackages,
+  removePackage,
+} from "../tools/package-manager";
 
-const CLI_COMMANDS = new Set(["init", "doctor", "scan", "ast", "check", "compile", "build", "run"]);
+const CLI_COMMANDS = new Set(["init", "doctor", "pkg", "scan", "ast", "check", "compile", "build", "run"]);
 
 export interface CompileCommandOptions {
   readonly outputPath: string;
@@ -82,6 +88,9 @@ export function main(
         return;
       case "doctor":
         runDoctor();
+        return;
+      case "pkg":
+        runPkg(maybeInput, rest);
         return;
       case "scan":
         requireInput(maybeInput);
@@ -771,10 +780,54 @@ function runDoctor(): void {
   }
 }
 
+function runPkg(subcommand: string | undefined, args: readonly string[]): void {
+  const projectRoot = process.cwd();
+  switch (subcommand) {
+    case "list": {
+      const packages = listPackages({ projectRoot });
+      if (packages.length === 0) {
+        console.log("No packages installed.");
+        return;
+      }
+      for (const pkg of packages) {
+        console.log(`${pkg.name} (${pkg.kind}) <- ${pkg.source} [${pkg.integrity.slice(0, 19)}]`);
+      }
+      return;
+    }
+    case "add": {
+      const name = args[0];
+      const source = args[1];
+      if (name === undefined || source === undefined) {
+        throw new Error("Usage: grim pkg add <name> <local-path-or-git-url>");
+      }
+      const entry = addPackage({ projectRoot }, name, source);
+      console.log(`Added ${entry.name} -> ${entry.installPath} (${entry.integrity.slice(0, 19)})`);
+      return;
+    }
+    case "remove": {
+      const name = args[0];
+      if (name === undefined) {
+        throw new Error("Usage: grim pkg remove <name>");
+      }
+      const removed = removePackage({ projectRoot }, name);
+      console.log(removed ? `Removed package '${name}'.` : `Package '${name}' was not installed.`);
+      return;
+    }
+    case "install": {
+      const installed = installPackages({ projectRoot });
+      console.log(`Installed ${installed.length} package(s) and updated grimoire.lock.json.`);
+      return;
+    }
+    default:
+      throw new Error("Usage: grim pkg <list|add|remove|install> [args]");
+  }
+}
+
 function printUsage(): void {
   console.error("Usage:");
   console.error("  npm run grim -- init [directory]");
   console.error("  npm run grim -- doctor");
+  console.error("  npm run grim -- pkg <list|add|remove|install>");
   console.error("  npm run grim -- scan <file.grim>");
   console.error("  npm run grim -- ast <file.grim>");
   console.error("  npm run grim -- check <file.grim>");

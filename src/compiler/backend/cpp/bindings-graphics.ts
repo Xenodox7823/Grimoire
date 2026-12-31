@@ -4,6 +4,7 @@ import {
   CAMERA2D_TYPE,
   CAMERA3D_TYPE,
   FLOAT_TYPE,
+  FONT_TYPE,
   INT_TYPE,
   LIGHT_TYPE,
   MATERIAL_TYPE,
@@ -587,6 +588,47 @@ export function registerGraphicsBindings(bindings: Map<string, NativeBindingHand
         const fsExpr = fs === "\"\"" ? "nullptr" : emitCStringArgument(fs);
         return `LoadShaderFromMemory(${vsExpr}, ${fsExpr})`;
       },
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["loadBloomShader"],
+    createNativeBinding([], SHADER_TYPE, () => "grimoire::load_bloom_shader()", {
+      requiredIncludes: ['"grimoire_shaders.hpp"'],
+    }),
+  );
+  registerBinding(
+    bindings,
+    ["loadFont"],
+    createNativeBinding(
+      [STRING_TYPE],
+      FONT_TYPE,
+      (args) => `LoadFont(${emitCStringArgument(args[0] ?? "\"\"")})`,
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["loadFontEx"],
+    createNativeBinding(
+      [STRING_TYPE, INT_TYPE],
+      FONT_TYPE,
+      (args) => `LoadFontEx(${emitCStringArgument(args[0] ?? "\"\"")}, (int)${args[1] ?? "32"}, nullptr, 0)`,
+    ),
+  );
+  registerBinding(
+    bindings,
+    ["unloadFont"],
+    createNativeBinding([FONT_TYPE], VOID_TYPE, (args) => `UnloadFont(${args[0] ?? "Font{}"})`),
+  );
+  registerBinding(
+    bindings,
+    ["drawTextEx"],
+    createNativeBinding(
+      [FONT_TYPE, STRING_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, FLOAT_TYPE, UNKNOWN_TYPE],
+      VOID_TYPE,
+      (args) =>
+        `DrawTextEx(${args[0] ?? "Font{}"}, ${emitCStringArgument(args[1] ?? "\"\"")}, Vector2{(float)${args[2] ?? "0.0"}, (float)${args[3] ?? "0.0"}}, (float)${args[4] ?? "20.0"}, (float)${args[5] ?? "1.0"}, ${emitRaylibColorArgument(args[6] ?? "\"WHITE\"")})`,
+      { preferredPhase: "frame" },
     ),
   );
 }
