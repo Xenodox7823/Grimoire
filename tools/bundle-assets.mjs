@@ -1,128 +1,23 @@
 #!/usr/bin/env node
 
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { existsSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const MAGIC = Buffer.from("GRIMPAK1", "ascii");
-const VERSION = 1;
-const HEADER_SIZE = 32;
+const require = createRequire(import.meta.url);
+const scriptDir = dirname(fileURLToPath(import.meta.url));
+const compiledBundlerPath = resolve(scriptDir, "..", "dist", "src", "tools", "asset-bundler.js");
 
-export function bundleAssets(options) {
-  const assetsRoot = resolve(options.assets);
-  const outputPath = resolve(options.out);
-  const files = collectFiles(assetsRoot).filter((filePath) => {
-    return resolve(filePath).toLowerCase() !== outputPath.toLowerCase();
-  });
-
-  if (files.length === 0) {
-    throw new Error(`No assets found under '${assetsRoot}'.`);
-  }
-
-  const entries = files.map((filePath) => {
-    const relativePath = normalizeArchivePath(relative(assetsRoot, filePath));
-    const data = readFileSync(filePath);
-
-    if (relativePath.length === 0) {
-      throw new Error(`Unable to derive archive path for '${filePath}'.`);
-    }
-
-    return {
-      archivePath: relativePath,
-      sourcePath: filePath,
-      data,
-    };
-  });
-
-  entries.sort((left, right) => {
-    if (left.archivePath === right.archivePath) {
-      return 0;
-    }
-
-    return left.archivePath < right.archivePath ? -1 : 1;
-  });
-
-  const indexBuffer = buildIndex(entries);
-  const dataOffset = HEADER_SIZE + indexBuffer.length;
-  const header = buildHeader(entries.length, HEADER_SIZE, dataOffset);
-  const archive = Buffer.allocUnsafe(
-    header.length + indexBuffer.length + entries.reduce((total, entry) => total + entry.data.length, 0),
+if (!existsSync(compiledBundlerPath)) {
+  throw new Error(
+    `Compiled asset bundler not found at '${compiledBundlerPath}'. Run 'npm run build' first.`,
   );
-
-  let cursor = 0;
-  cursor += header.copy(archive, cursor);
-  cursor += indexBuffer.copy(archive, cursor);
-
-  for (const entry of entries) {
-    cursor += entry.data.copy(archive, cursor);
-  }
-
-  mkdirSync(dirname(outputPath), { recursive: true });
-  writeFileSync(outputPath, archive);
-
-  const totalBytes = entries.reduce((total, entry) => total + entry.data.length, 0);
-  return {
-    outputPath,
-    entryCount: entries.length,
-    indexBytes: indexBuffer.length,
-    rawBytes: totalBytes,
-  };
 }
 
-function buildHeader(entryCount, indexOffset, dataOffset) {
-  const header = Buffer.alloc(HEADER_SIZE);
-  MAGIC.copy(header, 0);
-  header.writeUInt32LE(VERSION, 8);
-  header.writeUInt32LE(entryCount, 12);
-  header.writeBigUInt64LE(BigInt(indexOffset), 16);
-  header.writeBigUInt64LE(BigInt(dataOffset), 24);
-  return header;
-}
+const { bundleAssets } = require(compiledBundlerPath);
 
-function buildIndex(entries) {
-  const parts = [];
-  let dataCursor = 0;
-
-  for (const entry of entries) {
-    const pathBytes = Buffer.from(entry.archivePath, "utf8");
-    const record = Buffer.allocUnsafe(4 + pathBytes.length + 8 + 8);
-    let cursor = 0;
-    record.writeUInt32LE(pathBytes.length, cursor);
-    cursor += 4;
-    pathBytes.copy(record, cursor);
-    cursor += pathBytes.length;
-    record.writeBigUInt64LE(BigInt(dataCursor), cursor);
-    cursor += 8;
-    record.writeBigUInt64LE(BigInt(entry.data.length), cursor);
-    parts.push(record);
-    dataCursor += entry.data.length;
-  }
-
-  return Buffer.concat(parts);
-}
-
-function collectFiles(rootDir) {
-  const entries = [];
-
-  for (const child of readdirSync(rootDir, { withFileTypes: true })) {
-    const childPath = resolve(rootDir, child.name);
-
-    if (child.isDirectory()) {
-      entries.push(...collectFiles(childPath));
-      continue;
-    }
-
-    if (child.isFile()) {
-      entries.push(childPath);
-    }
-  }
-
-  return entries;
-}
-
-function normalizeArchivePath(filePath) {
-  return filePath.replace(/\\/gu, "/");
-}
+export { bundleAssets };
 
 function parseArgs(argv) {
   let assets = "assets";
